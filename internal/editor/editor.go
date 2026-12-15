@@ -8,7 +8,6 @@ package editor
 
 import (
 	"fmt"
-	"math"
 	"regexp"
 	"sort"
 	"strconv"
@@ -42,6 +41,7 @@ type Continuation struct {
 	SelectSpan [2]int `json:"selectSpan,omitempty"`
 	Docs       string `json:"docs,omitempty"`
 	Advanced   bool   `json:"advanced,omitempty"`
+	Reopen     bool   `json:"reopen,omitempty"`
 }
 
 type Definition struct {
@@ -135,22 +135,41 @@ func unquote(s string) string {
 // Definitions extracts the definition graph's definition side (§6.5).
 func Definitions(d *decl.Declaration, text string) []Definition {
 	toks := Scan(d, text)
+	lines := map[int][]Token{}
+	for _, t := range toks {
+		lines[t.Line] = append(lines[t.Line], t)
+	}
+	var lineNums []int
+	for n := range lines {
+		lineNums = append(lineNums, n)
+	}
+	sort.Ints(lineNums)
 	var defs []Definition
-	for i, t := range toks {
-		next := func() (Token, bool) {
-			if i+1 < len(toks) {
-				return toks[i+1], true
-			}
-			return Token{}, false
+	for _, ln := range lineNums {
+		lt := lines[ln]
+		// name-first layer: layer <name> as <effect> / <name> as <effect>
+		if len(lt) >= 4 && lt[0].Text == "layer" && lt[2].Text == "as" &&
+			identRe.MatchString(lt[1].Text) && d.PrimByName(lt[1].Text) == nil &&
+			d.PrimByName(lt[3].Text) != nil {
+			defs = append(defs, Definition{lt[1].Text, "as", lt[1].Line, lt[1].Col})
+			continue
 		}
-		switch t.Text {
-		case "as", "alias", "sub", "group":
-			if n, ok := next(); ok && identRe.MatchString(unquote(n.Text)) {
-				defs = append(defs, Definition{unquote(n.Text), t.Text, n.Line, n.Col})
-			}
-		case "prim", "strategy", "playbook":
-			if n, ok := next(); ok && (strings.HasPrefix(n.Text, `"`) || strings.HasPrefix(n.Text, "'")) {
-				defs = append(defs, Definition{unquote(n.Text), t.Text, n.Line, n.Col})
+		if len(lt) >= 3 && lt[1].Text == "as" && identRe.MatchString(lt[0].Text) &&
+			d.PrimByName(lt[2].Text) != nil {
+			defs = append(defs, Definition{lt[0].Text, "as", lt[0].Line, lt[0].Col})
+			continue
+		}
+		for i := 0; i+1 < len(lt); i++ {
+			t, n := lt[i], lt[i+1]
+			switch t.Text {
+			case "as", "alias", "sub", "group":
+				if identRe.MatchString(unquote(n.Text)) {
+					defs = append(defs, Definition{unquote(n.Text), t.Text, n.Line, n.Col})
+				}
+			case "prim", "strategy", "playbook":
+				if strings.HasPrefix(n.Text, `"`) || strings.HasPrefix(n.Text, "'") {
+					defs = append(defs, Definition{unquote(n.Text), t.Text, n.Line, n.Col})
+				}
 			}
 		}
 	}
@@ -227,23 +246,32 @@ func primNames(d *decl.Declaration) []string {
 }
 
 func slotDoc(d *decl.Declaration, p *decl.Prim, s decl.Slot) string {
-	parts := []string{s.Description}
+	var bits []string
 	if r := decl.RangeString(s.Range); r != "" {
-		parts = append(parts, "range "+r)
+		bits = append(bits, "range "+r)
 	}
 	if s.Unit != "" {
-		parts = append(parts, "unit "+s.Unit)
+		bits = append(bits, "unit "+s.Unit)
 	}
 	if s.Percent {
-		parts = append(parts, "accepts %")
+		bits = append(bits, "accepts %")
 	}
-	if len(s.Default) > 0 {
-		parts = append(parts, "default "+string(s.Default))
+	if len(s.Default) > 0 && string(s.Default) != "null" {
+		bits = append(bits, "default "+strings.Trim(string(s.Default), `"`))
 	}
-	return strings.Join(parts, " · ")
+	desc := s.Description
+	if len(bits) > 0 {
+		if desc != "" {
+			desc += " — "
+		}
+		desc += strings.Join(bits, ", ")
+	}
+	return desc
 }
 
 // Continuations returns valid continuations at caret (§6.2).
+// Continuations returns valid continuations at caret (§6.2):
+// composite inserts carry the example value pre-selected.
 func Continuations(d *decl.Declaration, text string, caret int) []Continuation {
 	toks := Scan(d, text)
 	line := caretLine(text, caret)
@@ -254,65 +282,114 @@ func Continuations(d *decl.Declaration, text string, caret int) []Continuation {
 		}
 	}
 	var out []Continuation
-	addPrim := func() {
+	addPrims := func() {
 		for _, p := range d.Vocabulary.Prims {
-			out = append(out, Continuation{"prim", p.Name, p.Name, [2]int{}, p.Description, false})
+			var first *decl.Slot
+			for i := range p.Slots {
+				if len(p.Slots[i].Default) > 0 && string(p.Slots[i].Default) != "null" {
+					first = &p.Slots[i]
+					break
+				}
+			}
+			if first == nil && len(p.Slots) > 0 {
+				first = &p.Slots[0]
+			}
+			if first != nil {
+				ex := ExampleValue(*first)
+				insert := p.Name + " " + first.Name + " " + ex
+				c := Continuation{Kind: "prim", Name: p.Name,
+					InsertText: insert, Docs: p.Description}
+				if ex != "" {
+					c.SelectSpan = [2]int{len(p.Name) + 1 + len(first.Name) + 1, len(insert)}
+				}
+				out = append(out, c)
+			} else {
+				out = append(out, Continuation{Kind: "prim", Name: p.Name,
+					InsertText: p.Name + " ", Docs: p.Description})
+			}
 		}
 	}
 	addKeywords := func() {
 		for _, k := range d.Keywords {
-			if identRe.MatchString(k.Name) {
-				out = append(out, Continuation{"keyword", k.Name, k.Name, [2]int{}, k.Description, false})
+			docs := k.Description
+			if k.Usage != "" {
+				docs += " — e.g. " + k.Usage
 			}
+			out = append(out, Continuation{Kind: "keyword", Name: k.Name,
+				InsertText: k.Name + " ", Docs: docs,
+				Reopen: k.Name == "layer" || k.Name == "use" ||
+					k.Name == "blend" || k.Name == "fade"})
 		}
+	}
+	defDocs := func(df Definition) string {
+		switch df.Kind {
+		case "sub":
+			return "a named subroutine — reference it by its bare name."
+		case "alias":
+			return "a parametrized effect — reference it by its bare name."
+		case "as":
+			return "a layer — copy it with `use " + df.Name +
+				"` or reference it by its bare name."
+		}
+		return df.Kind + " defined line " + strconv.Itoa(df.Line)
 	}
 	addDefs := func() {
 		for _, df := range Definitions(d, text) {
-			out = append(out, Continuation{"definition-ref", df.Name, df.Name, [2]int{}, df.Kind + " defined line " + strconv.Itoa(df.Line), false})
+			kind := df.Kind
+			if kind == "as" {
+				kind = "name"
+			}
+			out = append(out, Continuation{Kind: kind, Name: df.Name,
+				InsertText: df.Name + " ", Docs: defDocs(df)})
 		}
 	}
-	addSlots := func(p *decl.Prim, present map[string]bool) {
-		for _, s := range p.Slots {
-			if present[s.Name] {
-				continue
-			}
-			def := "0"
-			if len(s.Default) > 0 {
-				def = strings.Trim(string(s.Default), `"`)
-			}
-			insert := s.Name + " " + def
-			out = append(out, Continuation{"slot", s.Name, insert,
-				[2]int{len(s.Name) + 1, len(insert)}, slotDoc(d, p, s), s.Advanced})
-		}
-	}
-
 	if len(before) == 0 {
 		addKeywords()
-		addPrim()
+		addPrims()
 		addDefs()
 		return out
 	}
 	last := before[len(before)-1].Text
-	// after blend/fade: blend enum values
-	if (last == "blend" || last == "fade") && len(d.Vocabulary.Enums["blends"]) > 0 {
-		for _, e := range d.Vocabulary.Enums["blends"] {
-			out = append(out, Continuation{"enum-value", e.Name, e.Name, [2]int{}, e.Description, false})
+	blends := d.Vocabulary.Enums["blends"]
+	if (last == "blend" || last == "fade") && len(blends) > 0 {
+		for _, e := range blends {
+			out = append(out, Continuation{Kind: "blend", Name: e.Name,
+				InsertText: e.Name + " ", Docs: e.Description})
 		}
 		return out
 	}
+	if len(before) >= 2 &&
+		(before[len(before)-2].Text == "blend" || before[len(before)-2].Text == "fade") {
+		for _, e := range blends {
+			if e.Name == last {
+				return []Continuation{{Kind: "value", Name: "80%",
+					InsertText: "80% ",
+					Docs:       "blend opacity — a percent (80%), a fraction (1/2), or a plain number (0.8)."}}
+			}
+		}
+	}
 	if last == "layer" {
-		addPrim()
-		addDefs()
+		addPrims()
 		return out
 	}
 	if last == "use" {
-		if d.KeywordByName("preset") != nil || hasCatalog(d, "presets") {
-			out = append(out, Continuation{"keyword", "preset", "preset", [2]int{}, "reference a shipped preset", false})
+		if hasCatalog(d, "presets") {
+			out = append(out, Continuation{Kind: "keyword", Name: "preset",
+				InsertText: "preset ", Docs: "inline another preset's layers",
+				Reopen: true})
 		}
-		addDefs()
+		for _, df := range Definitions(d, text) {
+			if df.Kind == "as" {
+				out = append(out, Continuation{Kind: "name", Name: df.Name,
+					InsertText: df.Name + " ",
+					Docs:       "re-use the layer named “" + df.Name + "” — a flat copy"})
+			}
+		}
 		return out
 	}
-	// identify prim on this line: first prim token
+	if last == "as" || last == "preset" {
+		return out
+	}
 	var prim *decl.Prim
 	primIdx := -1
 	for i, t := range before {
@@ -322,32 +399,79 @@ func Continuations(d *decl.Declaration, text string, caret int) []Continuation {
 		}
 	}
 	if prim != nil {
-		// previous token is a slot of this prim -> its values
+		slotItemsFor := func(s decl.Slot) []Continuation {
+			if vals := d.SlotValues(s); len(vals) > 0 {
+				kind := "enum"
+				if s.Name == "palette" || s.Name == "detector" {
+					kind = s.Name
+				}
+				var items []Continuation
+				for _, v := range vals {
+					items = append(items, Continuation{Kind: kind, Name: v,
+						InsertText: v + " "})
+				}
+				return items
+			}
+			if s.Type == "bool" {
+				return []Continuation{
+					{Kind: "bool", Name: "true", InsertText: "true "},
+					{Kind: "bool", Name: "false", InsertText: "false "}}
+			}
+			if ex := ExampleValue(s); ex != "" {
+				return []Continuation{{Kind: "value", Name: "e.g. " + ex,
+					InsertText: ex + " ", Docs: NumericHint(d, s)}}
+			}
+			return []Continuation{{Kind: "literal", Name: s.Type,
+				Docs: slotDoc(d, prim, s)}}
+		}
 		for _, s := range prim.Slots {
 			if s.Name == last {
-				if vals := d.SlotValues(s); len(vals) > 0 {
-					for _, v := range vals {
-						out = append(out, Continuation{"enum-value", v, v, [2]int{}, slotDoc(d, prim, s), false})
-					}
-					return out
-				}
-				return []Continuation{{"literal", s.Type, "", [2]int{}, slotDoc(d, prim, s), false}}
+				return slotItemsFor(s)
+			}
+		}
+		present0 := map[string]bool{}
+		for _, t := range before {
+			present0[t.Text] = true
+		}
+		for _, s := range prim.Slots {
+			if strings.HasSuffix(s.Name, "_"+last) &&
+				present0[strings.TrimSuffix(s.Name, "_"+last)] {
+				return slotItemsFor(s)
 			}
 		}
 		present := map[string]bool{}
 		for _, t := range before[primIdx+1:] {
 			present[t.Text] = true
 		}
-		addSlots(prim, present)
+		for _, s := range prim.Slots {
+			if present[s.Name] {
+				continue
+			}
+			ex := ExampleValue(s)
+			insert := s.Name + " " + ex
+			c := Continuation{Kind: "slot", Name: s.Name,
+				InsertText: insert, Docs: s.Description, Advanced: s.Advanced}
+			if ex != "" {
+				c.SelectSpan = [2]int{len(s.Name) + 1, len(insert)}
+			}
+			out = append(out, c)
+		}
 		for _, kw := range []string{"blend", "fade", "as"} {
-			if k := d.KeywordByName(kw); k != nil {
-				out = append(out, Continuation{"keyword", kw, kw, [2]int{}, k.Description, false})
+			if d.KeywordByName(kw) != nil {
+				docs := "fade means the same thing as blend"
+				if kw == "as" {
+					docs = "name this layer so a later use line can copy it"
+				} else if kw == "blend" {
+					docs = "the blend — blend <blend> [<opacity>]"
+				}
+				out = append(out, Continuation{Kind: "keyword", Name: kw,
+					InsertText: kw + " ", Docs: docs, Reopen: kw != "as"})
 			}
 		}
 		return out
 	}
 	addKeywords()
-	addPrim()
+	addPrims()
 	addDefs()
 	return out
 }
@@ -362,6 +486,8 @@ func hasCatalog(d *decl.Declaration, name string) bool {
 }
 
 // DocsAtCaret returns documentation for the token under caret (§6.3).
+// DocsAtCaret returns documentation for the token under caret (§6.3),
+// structured: label, docs, and an arg/enum list where one applies.
 func DocsAtCaret(d *decl.Declaration, text string, caret int) map[string]any {
 	toks := Scan(d, text)
 	var tok *Token
@@ -375,23 +501,88 @@ func DocsAtCaret(d *decl.Declaration, text string, caret int) map[string]any {
 		return map[string]any{"found": false}
 	}
 	name := unquote(tok.Text)
+	blends := d.Vocabulary.Enums["blends"]
 	if p := d.PrimByName(name); p != nil {
-		return map[string]any{"found": true, "kind": "prim", "name": p.Name, "docs": p.Description}
+		return map[string]any{"found": true, "kind": "prim", "name": p.Name,
+			"label": p.Name, "docs": p.Description,
+			"listKind": "args", "list": PrimArgs(d, p.Name)}
 	}
-	if k := d.KeywordByName(name); k != nil {
+	if (name == "blend" || name == "fade") && len(blends) > 0 {
+		docs := ""
+		if k := d.KeywordByName(name); k != nil {
+			docs = k.Description
+		}
+		return map[string]any{"found": true, "kind": "keyword", "name": name,
+			"label": "blend", "docs": docs,
+			"listKind": "blends", "list": EnumList(d, "blends", "")}
+	}
+	for _, e := range blends {
+		if e.Name == name {
+			return map[string]any{"found": true, "kind": "blend", "name": name,
+				"label": "blend " + name, "docs": e.Description,
+				"listKind": "blends", "list": EnumList(d, "blends", name)}
+		}
+	}
+	kwName := name
+	if tok.Text == "(" || tok.Text == ")" || tok.Text == ":" {
+		kwName = "parens"
+	} else if strings.HasPrefix(tok.Text, "$") && len(tok.Text) > 1 {
+		kwName = "$"
+	}
+	if k := d.KeywordByName(kwName); k != nil {
 		docs := k.Description
 		if k.Usage != "" {
-			docs += " — " + k.Usage
+			docs += " — e.g. " + k.Usage
 		}
-		return map[string]any{"found": true, "kind": "keyword", "name": k.Name, "docs": docs}
+		label := k.Name
+		if kwName == "$" {
+			label = tok.Text
+		}
+		return map[string]any{"found": true, "kind": "keyword", "name": k.Name,
+			"label": label, "docs": docs}
 	}
-	// slot of a prim on the same line, else any prim's slot
+	for kind, entries := range d.Vocabulary.Enums {
+		for _, e := range entries {
+			if e.Name == name {
+				return map[string]any{"found": true, "kind": "enum-value",
+					"name": e.Name, "label": e.Name,
+					"docs": strings.TrimSpace(kind + ": " + e.Description)}
+			}
+		}
+	}
 	line := lineTokens(toks, tok.Line)
+	var linePrim *decl.Prim
 	for _, t := range line {
 		if p := d.PrimByName(t.Text); p != nil {
-			for _, s := range p.Slots {
-				if s.Name == name {
-					return map[string]any{"found": true, "kind": "slot", "name": s.Name, "docs": slotDoc(d, p, s)}
+			linePrim = p
+			break
+		}
+	}
+	if linePrim != nil {
+		for _, s := range linePrim.Slots {
+			if s.Name == name {
+				return map[string]any{"found": true, "kind": "slot",
+					"name": s.Name, "label": linePrim.Name + " " + s.Name,
+					"docs": slotDoc(d, linePrim, s)}
+			}
+		}
+		idx := -1
+		for i, t := range line {
+			if t.Start == tok.Start {
+				idx = i
+			}
+		}
+		if idx > 0 {
+			prev := line[idx-1].Text
+			for _, s := range linePrim.Slots {
+				if s.Name == prev || s.Name == prev+"_mode" {
+					label := linePrim.Name + " " + s.Name
+					if prev == "mode" {
+						label = "mode " + name
+					}
+					return map[string]any{"found": true, "kind": "value",
+						"name": s.Name, "label": label,
+						"docs": slotDoc(d, linePrim, s)}
 				}
 			}
 		}
@@ -400,21 +591,16 @@ func DocsAtCaret(d *decl.Declaration, text string, caret int) map[string]any {
 		p := &d.Vocabulary.Prims[i]
 		for _, s := range p.Slots {
 			if s.Name == name {
-				return map[string]any{"found": true, "kind": "slot", "name": s.Name, "docs": slotDoc(d, p, s)}
-			}
-		}
-	}
-	for kind, entries := range d.Vocabulary.Enums {
-		for _, e := range entries {
-			if e.Name == name {
-				return map[string]any{"found": true, "kind": "enum-value", "name": e.Name,
-					"docs": strings.TrimSpace(kind + ": " + e.Description)}
+				return map[string]any{"found": true, "kind": "slot",
+					"name": s.Name, "label": p.Name + " " + s.Name,
+					"docs": slotDoc(d, p, s)}
 			}
 		}
 	}
 	for _, df := range Definitions(d, text) {
 		if df.Name == name {
-			return map[string]any{"found": true, "kind": "definition", "name": df.Name,
+			return map[string]any{"found": true, "kind": "definition",
+				"name": df.Name, "label": df.Name,
 				"docs": fmt.Sprintf("%s defined at line %d", df.Kind, df.Line)}
 		}
 	}
@@ -618,141 +804,79 @@ func numericValue(text string, s decl.Slot) (float64, bool) {
 }
 
 // Nudge steps the number at caret by its written form (§6.4).
+// Nudge steps the number at caret by its written form (§6.4), over
+// NumberSpanAt + StepNumberText with the default policy.
 func Nudge(d *decl.Declaration, text string, caret, direction int, coarse bool) map[string]any {
-	toks := Scan(d, text)
-	var tok *Token
-	for i := range toks {
-		if caret >= toks[i].Start && caret <= toks[i].End {
-			tok = &toks[i]
-			break
-		}
-	}
-	if tok == nil {
+	span := NumberSpanAt(d, text, caret)
+	if span["found"] != true || span["both"] == true {
 		return map[string]any{"found": false}
 	}
-	// slot context for clamping/step
+	start := span["start"].(int)
+	line := caretLine(text, start)
 	var slot *decl.Slot
-	line := lineTokens(toks, tok.Line)
-	for _, t := range line {
-		if t.End > tok.Start {
-			break
-		}
-		if p := d.PrimByName(t.Text); p != nil {
-			_ = p
-		}
-	}
-	for _, t := range line {
-		if t.End <= tok.Start {
+	for _, t := range lineTokens(Scan(d, text), line) {
+		if t.End <= start {
 			for i := range d.Vocabulary.Prims {
 				for j := range d.Vocabulary.Prims[i].Slots {
 					if d.Vocabulary.Prims[i].Slots[j].Name == t.Text {
-						s := d.Vocabulary.Prims[i].Slots[j]
-						slot = &s
+						sl := d.Vocabulary.Prims[i].Slots[j]
+						slot = &sl
 					}
 				}
 			}
 		}
 	}
-	mult := 1.0
-	if coarse {
-		mult = 10
+	opts := StepOpts{Coarse: coarse}
+	if slot != nil && slot.Step != nil && span["fraction"] != true &&
+		span["form"] == "decimal" && span["decimals"] == 0 {
+		opts.IntStep = slot.Step
 	}
-	dir := float64(direction)
-	raw := tok.Text
-	clamp := func(v float64) float64 {
-		if slot != nil && slot.Range != nil {
-			// percent written form clamps in percent space
-			lo, hi := slot.Range.Min, slot.Range.Max
-			if strings.HasSuffix(raw, "%") {
-				if lo != nil {
-					l := *lo * 100
-					lo = &l
-				}
-				if hi != nil {
-					h := *hi * 100
-					hi = &h
-				}
+	if slot != nil && slot.Range != nil {
+		lo, hi := slot.Range.Min, slot.Range.Max
+		if span["unit"] == "%" {
+			if lo != nil {
+				l := *lo * 100
+				lo = &l
 			}
-			if lo != nil && v < *lo {
-				v = *lo
-			}
-			if hi != nil && v > *hi {
-				v = *hi
+			if hi != nil {
+				h := *hi * 100
+				hi = &h
 			}
 		}
-		return v
+		opts.Range = &[2]*float64{lo, hi}
 	}
-	if m := fractionRe.FindStringSubmatch(raw); m != nil {
-		n, _ := strconv.ParseFloat(m[1], 64)
-		den, _ := strconv.ParseFloat(m[2], 64)
-		n += dir * mult
-		if slot != nil && slot.Range != nil {
-			v := clamp(n / den * boolToFloat(strings.HasSuffix(raw, "%"), 100, 1))
-			_ = v
-			// clamp numerator against range in fraction space
-			if slot.Range.Min != nil && n/den < *slot.Range.Min {
-				n = math.Ceil(*slot.Range.Min * den)
-			}
-			if slot.Range.Max != nil && n/den > *slot.Range.Max {
-				n = math.Floor(*slot.Range.Max * den)
-			}
-		}
-		return map[string]any{"found": true, "start": tok.Start, "end": tok.End,
-			"replacement": fmt.Sprintf("%d/%d", int64(n), int64(den))}
+	repl := StepNumberText(span["text"].(string), direction, opts)
+	if repl == "" {
+		// fixture contract: a clamped nudge reports found, unchanged
+		repl = span["text"].(string)
 	}
-	m := numberRe.FindStringSubmatch(raw)
-	if m == nil {
-		return map[string]any{"found": false}
-	}
-	v, _ := strconv.ParseFloat(m[1], 64)
-	unit := m[2]
-	var step float64
-	decimals := 0
-	switch {
-	case unit == "%":
-		step = 1
-	case strings.Contains(m[1], "."):
-		decimals = len(strings.Split(m[1], ".")[1])
-		step = math.Pow(10, -float64(decimals))
-	case slot != nil && slot.Step != nil:
-		step = *slot.Step
-	default:
-		step = 1
-	}
-	v = clamp(v + dir*step*mult)
-	var repl string
-	if decimals > 0 {
-		repl = strconv.FormatFloat(v, 'f', decimals, 64)
-	} else if v == math.Trunc(v) {
-		repl = strconv.FormatInt(int64(v), 10)
-	} else {
-		repl = strconv.FormatFloat(v, 'f', -1, 64)
-	}
-	return map[string]any{"found": true, "start": tok.Start, "end": tok.End,
-		"replacement": repl + unit}
-}
-
-func boolToFloat(b bool, t, f float64) float64 {
-	if b {
-		return t
-	}
-	return f
+	return map[string]any{"found": true, "start": start,
+		"end": span["end"], "replacement": repl}
 }
 
 // Rename returns the edit set for renaming a definition (§6.5).
-func Rename(d *decl.Declaration, text, name, newName string) map[string]any {
-	toks := Scan(d, text)
+// namePositions restricts edits to name positions (the ide graph);
+// otherwise every token spelling the name is edited.
+func Rename(d *decl.Declaration, text, name, newName string, namePositions bool) map[string]any {
 	var edits []map[string]any
-	for _, t := range toks {
-		if unquote(t.Text) == name {
-			// quoted names keep quotes
-			repl := newName
-			if strings.HasPrefix(t.Text, `"`) {
-				repl = `"` + newName + `"`
-			}
+	if namePositions {
+		for _, u := range NameUses(d, text, name) {
 			edits = append(edits, map[string]any{
-				"start": t.Start, "end": t.End, "line": t.Line, "col": t.Col,
-				"replacement": repl})
+				"start": u["start"], "end": u["end"],
+				"line": u["line"], "col": u["col"],
+				"replacement": newName})
+		}
+	} else {
+		for _, t := range Scan(d, text) {
+			if unquote(t.Text) == name {
+				repl := newName
+				if strings.HasPrefix(t.Text, `"`) {
+					repl = `"` + newName + `"`
+				}
+				edits = append(edits, map[string]any{
+					"start": t.Start, "end": t.End, "line": t.Line,
+					"col": t.Col, "replacement": repl})
+			}
 		}
 	}
 	warn := ""
@@ -767,6 +891,10 @@ func Query(d *decl.Declaration, q map[string]any) map[string]any {
 	op, _ := q["op"].(string)
 	input, _ := q["input"].(string)
 	caret := int(num(q["caret"]))
+	dir := int(num(q["direction"]))
+	if dir == 0 {
+		dir = 1
+	}
 	switch op {
 	case "continuations":
 		return map[string]any{"continuations": Continuations(d, input, caret)}
@@ -782,19 +910,62 @@ func Query(d *decl.Declaration, q map[string]any) map[string]any {
 		}
 		return map[string]any{"valid": valid, "diagnostics": diags}
 	case "nudge":
-		dir := int(num(q["direction"]))
-		if dir == 0 {
-			dir = 1
-		}
 		coarse, _ := q["coarse"].(bool)
 		return Nudge(d, input, caret, dir, coarse)
+	case "step":
+		opts := StepOpts{Mult: num(q["mult"])}
+		opts.Coarse, _ = q["coarse"].(bool)
+		if v, ok := q["step"].(float64); ok {
+			opts.Step = &v
+		}
+		if v, ok := q["intStep"].(float64); ok {
+			opts.IntStep = &v
+		}
+		opts.DecimalStep, _ = q["decimalStep"].(string)
+		opts.ReduceFraction, _ = q["reduceFraction"].(bool)
+		opts.FractionInteger, _ = q["fractionInteger"].(bool)
+		if r, ok := q["range"].([]any); ok && len(r) == 2 {
+			var lo, hi *float64
+			if v, ok := r[0].(float64); ok {
+				lo = &v
+			}
+			if v, ok := r[1].(float64); ok {
+				hi = &v
+			}
+			opts.Range = &[2]*float64{lo, hi}
+		}
+		if fu, ok := q["fractionUnit"].([]any); ok && len(fu) == 2 {
+			opts.FractionUnit = &[2]int64{int64(num(fu[0])), int64(num(fu[1]))}
+		}
+		repl := StepNumberText(input, dir, opts)
+		if repl == "" {
+			return map[string]any{"found": false, "replacement": nil}
+		}
+		return map[string]any{"found": true, "replacement": repl}
+	case "number-span":
+		return NumberSpanAt(d, input, caret)
+	case "correction":
+		name, _ := q["name"].(string)
+		var cands []string
+		if raw, ok := q["candidates"].([]any); ok {
+			for _, c := range raw {
+				if cs, ok := c.(string); ok {
+					cands = append(cands, cs)
+				}
+			}
+		}
+		return map[string]any{"suggestion": Correction(name, cands)}
 	case "rename":
 		name, _ := q["name"].(string)
 		newName, _ := q["newName"].(string)
-		return Rename(d, input, name, newName)
+		np, _ := q["namePositions"].(bool)
+		return Rename(d, input, name, newName, np)
 	case "definitions":
 		return map[string]any{"definitions": Definitions(d, input),
 			"references": References(d, input)}
+	case "name-uses":
+		name, _ := q["name"].(string)
+		return map[string]any{"uses": NameUses(d, input, name)}
 	}
 	return map[string]any{"error": "unknown op " + op}
 }

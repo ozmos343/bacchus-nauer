@@ -7,6 +7,12 @@ vocabulary. fixture-verified against the go reference (§8).
 
 cli: bacchus_driver.py <tables.py>  (query json stdin -> result json)
 library: load_tables(path) then query(tables, q).
+
+gap-4 editor-services swap (2026-12-15): composite continuations
+with example values, structured docs (arg/enum lists), written-form
+stepping with a host policy, number spans, the name-position
+definition graph, and did-you-mean correction — mirrored in the go
+reference and the js driver; fixtures (§8) keep all three honest.
 """
 import importlib.util
 import json
@@ -109,35 +115,153 @@ def range_string(rng):
     return ""
 
 
+
+def _default_text(slot):
+    v = slot.get("default")
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, float) and v == int(v):
+        return str(int(v))
+    return str(v)
+
+
 def slot_doc(tables, prim, slot):
-    parts = [slot["description"]]
+    bits = []
     if range_string(slot.get("range")):
-        parts.append("range " + range_string(slot["range"]))
+        bits.append("range " + range_string(slot["range"]))
     if slot.get("unit"):
-        parts.append("unit " + slot["unit"])
+        bits.append("unit " + slot["unit"])
     if slot.get("percent"):
-        parts.append("accepts %")
-    if "default" in slot:
-        parts.append("default " + json.dumps(slot["default"]))
-    return " · ".join(parts)
+        bits.append("accepts %")
+    if slot.get("default") is not None:
+        bits.append("default " + _default_text(slot))
+    desc = slot.get("description") or ""
+    if bits:
+        desc += (" — " if desc else "") + ", ".join(bits)
+    return desc
+
+
+def slot_docs(tables, prim_name, slot_name):
+    prim = prim_by_name(tables, prim_name)
+    if prim:
+        for s in prim.get("slots") or []:
+            if s["name"] == slot_name:
+                return slot_doc(tables, prim, s)
+    return ""
+
+
+def prim_args(tables, prim_name):
+    prim = prim_by_name(tables, prim_name)
+    if not prim:
+        return []
+    out = []
+    for s in prim.get("slots") or []:
+        bits = [s["type"]]
+        vals = slot_values(tables, s)
+        if vals:
+            bits.append("one of " + ", ".join(vals))
+        if s.get("default") is not None:
+            bits.append("default " + _default_text(s))
+        if range_string(s.get("range")):
+            bits.append("range " + range_string(s["range"]))
+        desc = ", ".join(bits)
+        if s.get("description"):
+            desc += (" — " if desc else "") + s["description"]
+        out.append({"name": s["name"], "desc": desc})
+    return out
+
+
+def enum_list(tables, kind, sel):
+    return [{"name": e["name"], "desc": e.get("description", ""),
+             "sel": e["name"] == sel}
+            for e in (tables.get("enums") or {}).get(kind, [])]
+
+
+def example_value(slot):
+    if slot and isinstance(slot.get("default"), (int, float)) \
+            and not isinstance(slot.get("default"), bool):
+        v = slot["default"]
+        return str(int(v)) if float(v) == int(v) else ("%g" % v)
+    if slot and slot.get("type") == "int":
+        return "10"
+    if slot and slot.get("type") == "float":
+        return "0.35"
+    return ""
+
+
+def numeric_hint(tables, slot):
+    h = "a number — 50% is a percent, 1/2 a fraction"
+    if slot and slot.get("unit") == "px":
+        h += ", 10px is pixels"
+    if slot and range_string(slot.get("range")):
+        h += " — range " + range_string(slot["range"])
+    return h + "."
+
 
 
 def definitions(tables, text):
     toks = scan(tables, text)
+    lines = {}
+    for t in toks:
+        lines.setdefault(t.line, []).append(t)
     defs = []
-    for i, t in enumerate(toks):
-        if i + 1 >= len(toks):
+    for ln in sorted(lines):
+        lt = lines[ln]
+        # name-first layer: layer <name> as <effect> / <name> as <effect>
+        if (len(lt) >= 4 and lt[0].text == "layer" and lt[2].text == "as"
+                and IDENT.match(lt[1].text)
+                and not prim_by_name(tables, lt[1].text)
+                and prim_by_name(tables, lt[3].text)):
+            defs.append({"name": lt[1].text, "kind": "as",
+                         "line": lt[1].line, "col": lt[1].col})
             continue
-        n = toks[i + 1]
-        if t.text in ("as", "alias", "sub", "group"):
-            if IDENT.match(unquote(n.text)):
-                defs.append({"name": unquote(n.text), "kind": t.text,
-                             "line": n.line, "col": n.col})
-        elif t.text in ("prim", "strategy", "playbook"):
-            if n.text[:1] in ("\"", "'"):
-                defs.append({"name": unquote(n.text), "kind": t.text,
-                             "line": n.line, "col": n.col})
+        if (len(lt) >= 3 and lt[1].text == "as" and IDENT.match(lt[0].text)
+                and prim_by_name(tables, lt[2].text)):
+            defs.append({"name": lt[0].text, "kind": "as",
+                         "line": lt[0].line, "col": lt[0].col})
+            continue
+        for i in range(len(lt) - 1):
+            t, n = lt[i], lt[i + 1]
+            if t.text in ("as", "alias", "sub", "group"):
+                if IDENT.match(unquote(n.text)):
+                    defs.append({"name": unquote(n.text), "kind": t.text,
+                                 "line": n.line, "col": n.col})
+            elif t.text in ("prim", "strategy", "playbook"):
+                if n.text[:1] in ("\"", "'"):
+                    defs.append({"name": unquote(n.text), "kind": t.text,
+                                 "line": n.line, "col": n.col})
     return defs
+
+
+def _is_name_use(tables, lt, i):
+    if i == 0:
+        as_idx = next((j for j, t in enumerate(lt) if t.text == "as"), -1)
+        return not (prim_by_name(tables, lt[0].text) and as_idx > 1)
+    prev = lt[i - 1].text
+    if prev in ("use", "sub", "alias", "preset"):
+        return True
+    if prev == "layer":
+        return not prim_by_name(tables, lt[i].text)
+    if prev == "as":
+        if i - 1 <= 2 and prim_by_name(tables, lt[i].text):
+            return False
+        return True
+    return False
+
+
+def name_uses(tables, text, name):
+    toks = scan(tables, text)
+    lines = {}
+    for t in toks:
+        lines.setdefault(t.line, []).append(t)
+    uses = []
+    for lt in lines.values():
+        for i, t in enumerate(lt):
+            if t.text == name and _is_name_use(tables, lt, i):
+                uses.append({"line": t.line, "col": t.col,
+                             "start": t.start, "end": t.end})
+    uses.sort(key=lambda u: u["start"])
+    return uses
 
 
 def references(tables, text):
@@ -166,6 +290,7 @@ def levenshtein(a, b):
     return prev[-1]
 
 
+
 def suggest(name, candidates):
     if not candidates:
         return ""
@@ -173,6 +298,37 @@ def suggest(name, candidates):
     if levenshtein(name.lower(), best.lower()) <= max(1, len(name) // 3):
         return best
     return ""
+
+
+def _damerau(a, b):
+    m, n = len(a), len(b)
+    d = [[i if j == 0 else j if i == 0 else 0 for j in range(n + 1)]
+         for i in range(m + 1)]
+    for i in range(1, m + 1):
+        for j in range(1, n + 1):
+            cost = 0 if a[i - 1] == b[j - 1] else 1
+            d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1,
+                          d[i - 1][j - 1] + cost)
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1)
+    return d[m][n]
+
+
+def correction(name, candidates):
+    if len(name) < 2:
+        return ""
+    max_dist = 2 if len(name) >= 5 else 1
+    best, best_dist, ties = "", None, 0
+    for c in candidates:
+        dist = _damerau(name.lower(), c.lower())
+        if best_dist is None or dist < best_dist:
+            best, best_dist, ties = c, dist, 1
+        elif dist == best_dist:
+            ties += 1
+    if best and 1 <= best_dist <= max_dist and ties == 1:
+        return best
+    return ""
+
 
 
 def continuations(tables, text, caret):
@@ -183,20 +339,46 @@ def continuations(tables, text, caret):
 
     def add_prims():
         for p in tables["prims"]:
-            out.append({"kind": "prim", "name": p["name"], "insertText": p["name"],
-                        "docs": p["description"]})
+            slots = p.get("slots") or []
+            first = next((x for x in slots if x.get("default") is not None),
+                         slots[0] if slots else None)
+            if first:
+                ex = example_value(first)
+                insert = f"{p['name']} {first['name']} {ex}"
+                item = {"kind": "prim", "name": p["name"],
+                        "insertText": insert, "docs": p["description"]}
+                if ex:
+                    item["selectSpan"] = [len(p["name"]) + 1 +
+                                          len(first["name"]) + 1, len(insert)]
+                out.append(item)
+            else:
+                out.append({"kind": "prim", "name": p["name"],
+                            "insertText": p["name"] + " ",
+                            "docs": p["description"]})
 
     def add_keywords():
         for k in tables.get("keywords") or []:
-            if IDENT.match(k["name"]):
-                out.append({"kind": "keyword", "name": k["name"],
-                            "insertText": k["name"], "docs": k["description"]})
+            docs = k["description"] + ((" — e.g. " + k["usage"])
+                                       if k.get("usage") else "")
+            out.append({"kind": "keyword", "name": k["name"],
+                        "insertText": k["name"] + " ", "docs": docs,
+                        "reopen": k["name"] in ("layer", "use", "blend", "fade")})
+
+    def def_docs(df):
+        if df["kind"] == "sub":
+            return "a named subroutine — reference it by its bare name."
+        if df["kind"] == "alias":
+            return "a parametrized effect — reference it by its bare name."
+        if df["kind"] == "as":
+            return ("a layer — copy it with `use " + df["name"] +
+                    "` or reference it by its bare name.")
+        return f"{df['kind']} defined line {df['line']}"
 
     def add_defs():
         for df in definitions(tables, text):
-            out.append({"kind": "definition-ref", "name": df["name"],
-                        "insertText": df["name"],
-                        "docs": f"{df['kind']} defined line {df['line']}"})
+            out.append({"kind": "name" if df["kind"] == "as" else df["kind"],
+                        "name": df["name"], "insertText": df["name"] + " ",
+                        "docs": def_docs(df)})
 
     if not before:
         add_keywords(); add_prims(); add_defs()
@@ -204,16 +386,31 @@ def continuations(tables, text, caret):
     last = before[-1].text
     blends = (tables.get("enums") or {}).get("blends") or []
     if last in ("blend", "fade") and blends:
-        return [{"kind": "enum-value", "name": e["name"], "insertText": e["name"],
+        return [{"kind": "blend", "name": e["name"],
+                 "insertText": e["name"] + " ",
                  "docs": e.get("description", "")} for e in blends]
+    if (len(before) >= 2 and before[-2].text in ("blend", "fade")
+            and any(e["name"] == last for e in blends)):
+        return [{"kind": "value", "name": "80%", "insertText": "80% ",
+                 "docs": "blend opacity — a percent (80%), a fraction "
+                         "(1/2), or a plain number (0.8)."}]
     if last == "layer":
-        add_prims(); add_defs()
+        add_prims()
         return out
     if last == "use":
         if any(c["name"] == "presets" for c in tables.get("catalogs") or []):
-            out.append({"kind": "keyword", "name": "preset", "insertText": "preset",
-                        "docs": "reference a shipped preset"})
-        add_defs()
+            out.append({"kind": "keyword", "name": "preset",
+                        "insertText": "preset ",
+                        "docs": "inline another preset's layers",
+                        "reopen": True})
+        for df in definitions(tables, text):
+            if df["kind"] == "as":
+                out.append({"kind": "name", "name": df["name"],
+                            "insertText": df["name"] + " ",
+                            "docs": "re-use the layer named \u201c" +
+                                    df["name"] + "\u201d — a flat copy"})
+        return out
+    if last in ("as", "preset"):
         return out
     prim, prim_idx = None, -1
     for i, t in enumerate(before):
@@ -222,32 +419,56 @@ def continuations(tables, text, caret):
             prim, prim_idx = p, i
             break
     if prim:
+        def slot_items_for(s):
+            vals = slot_values(tables, s)
+            if vals:
+                kind = s["name"] if s["name"] in ("palette", "detector") \
+                    else "enum"
+                return [{"kind": kind, "name": v, "insertText": v + " ",
+                         "docs": ""} for v in vals]
+            if s["type"] == "bool":
+                return [{"kind": "bool", "name": v, "insertText": v + " ",
+                         "docs": ""} for v in ("true", "false")]
+            ex = example_value(s)
+            if ex:
+                return [{"kind": "value", "name": "e.g. " + ex,
+                         "insertText": ex + " ",
+                         "docs": numeric_hint(tables, s)}]
+            return [{"kind": "literal", "name": s["type"], "insertText": "",
+                     "docs": slot_doc(tables, prim, s)}]
+
         for s in prim.get("slots") or []:
             if s["name"] == last:
-                vals = slot_values(tables, s)
-                if vals:
-                    return [{"kind": "enum-value", "name": v, "insertText": v,
-                             "docs": slot_doc(tables, prim, s)} for v in vals]
-                return [{"kind": "literal", "name": s["type"], "insertText": "",
-                         "docs": slot_doc(tables, prim, s)}]
+                return slot_items_for(s)
+        present0 = {t.text for t in before}
+        for s in prim.get("slots") or []:
+            if (s["name"].endswith("_" + last)
+                    and s["name"][:-(len(last) + 1)] in present0):
+                return slot_items_for(s)
         present = {t.text for t in before[prim_idx + 1:]}
         for s in prim.get("slots") or []:
             if s["name"] in present:
                 continue
-            default = str(s.get("default", 0)).strip('"')
-            insert = f"{s['name']} {default}"
-            out.append({"kind": "slot", "name": s["name"], "insertText": insert,
-                        "selectSpan": [len(s["name"]) + 1, len(insert)],
-                        "docs": slot_doc(tables, prim, s),
-                        "advanced": bool(s.get("advanced"))})
+            ex = example_value(s)
+            insert = f"{s['name']} {ex}"
+            item = {"kind": "slot", "name": s["name"], "insertText": insert,
+                    "docs": s.get("description", ""),
+                    "advanced": bool(s.get("advanced"))}
+            if ex:
+                item["selectSpan"] = [len(s["name"]) + 1, len(insert)]
+            out.append(item)
         for kw in ("blend", "fade", "as"):
-            k = keyword_by_name(tables, kw)
-            if k:
-                out.append({"kind": "keyword", "name": kw, "insertText": kw,
-                            "docs": k["description"]})
+            if keyword_by_name(tables, kw):
+                docs = {"as": "name this layer so a later use line can copy it",
+                        "blend": "the blend — blend <blend> [<opacity>]",
+                        "fade": "fade means the same thing as blend"}[kw]
+                out.append({"kind": "keyword", "name": kw,
+                            "insertText": kw + " ", "docs": docs,
+                            "reopen": kw != "as"})
         return out
     add_keywords(); add_prims(); add_defs()
     return out
+
 
 
 def docs_at_caret(tables, text, caret):
@@ -256,34 +477,72 @@ def docs_at_caret(tables, text, caret):
     if tok is None:
         return {"found": False}
     name = unquote(tok.text)
+    blends = (tables.get("enums") or {}).get("blends") or []
     p = prim_by_name(tables, name)
     if p:
-        return {"found": True, "kind": "prim", "name": p["name"], "docs": p["description"]}
-    k = keyword_by_name(tables, name)
+        return {"found": True, "kind": "prim", "name": p["name"],
+                "label": p["name"], "docs": p["description"],
+                "listKind": "args", "list": prim_args(tables, p["name"])}
+    if name in ("blend", "fade") and blends:
+        k = keyword_by_name(tables, name)
+        return {"found": True, "kind": "keyword", "name": name,
+                "label": "blend", "docs": k["description"] if k else "",
+                "listKind": "blends", "list": enum_list(tables, "blends", None)}
+    for e in blends:
+        if e["name"] == name:
+            return {"found": True, "kind": "blend", "name": name,
+                    "label": "blend " + name,
+                    "docs": e.get("description", ""),
+                    "listKind": "blends",
+                    "list": enum_list(tables, "blends", name)}
+    kw_name = ("parens" if tok.text in ("(", ")", ":")
+               else "$" if tok.text.startswith("$") and len(tok.text) > 1
+               else name)
+    k = keyword_by_name(tables, kw_name)
     if k:
-        docs = k["description"] + ((" — " + k["usage"]) if k.get("usage") else "")
-        return {"found": True, "kind": "keyword", "name": k["name"], "docs": docs}
-    line = [t for t in toks if t.line == tok.line]
-    for t in line:
-        p = prim_by_name(tables, t.text)
-        if p:
-            for s in p.get("slots") or []:
-                if s["name"] == name:
-                    return {"found": True, "kind": "slot", "name": s["name"],
-                            "docs": slot_doc(tables, p, s)}
-    for p in tables["prims"]:
-        for s in p.get("slots") or []:
-            if s["name"] == name:
-                return {"found": True, "kind": "slot", "name": s["name"],
-                        "docs": slot_doc(tables, p, s)}
+        docs = k["description"] + ((" — e.g. " + k["usage"])
+                                   if k.get("usage") else "")
+        return {"found": True, "kind": "keyword", "name": k["name"],
+                "label": tok.text if kw_name == "$" else k["name"],
+                "docs": docs}
     for kind, entries in (tables.get("enums") or {}).items():
         for e in entries:
             if e["name"] == name:
                 return {"found": True, "kind": "enum-value", "name": e["name"],
+                        "label": e["name"],
                         "docs": (kind + ": " + e.get("description", "")).strip()}
+    line = [t for t in toks if t.line == tok.line]
+    line_prim = None
+    for t in line:
+        line_prim = prim_by_name(tables, t.text)
+        if line_prim:
+            break
+    if line_prim:
+        for s in line_prim.get("slots") or []:
+            if s["name"] == name:
+                return {"found": True, "kind": "slot", "name": s["name"],
+                        "label": line_prim["name"] + " " + s["name"],
+                        "docs": slot_doc(tables, line_prim, s)}
+        idx = next((i for i, t in enumerate(line) if t.start == tok.start), -1)
+        if idx > 0:
+            prev = line[idx - 1].text
+            for s in line_prim.get("slots") or []:
+                if s["name"] in (prev, prev + "_mode"):
+                    label = ("mode " + name if prev == "mode"
+                             else line_prim["name"] + " " + s["name"])
+                    return {"found": True, "kind": "value", "name": s["name"],
+                            "label": label,
+                            "docs": slot_doc(tables, line_prim, s)}
+    for p in tables["prims"]:
+        for s in p.get("slots") or []:
+            if s["name"] == name:
+                return {"found": True, "kind": "slot", "name": s["name"],
+                        "label": p["name"] + " " + s["name"],
+                        "docs": slot_doc(tables, p, s)}
     for df in definitions(tables, text):
         if df["name"] == name:
             return {"found": True, "kind": "definition", "name": df["name"],
+                    "label": df["name"],
                     "docs": f"{df['kind']} defined at line {df['line']}"}
     return {"found": False, "name": name}
 
@@ -400,83 +659,236 @@ def diagnostics(tables, text):
     return diags
 
 
-def nudge(tables, text, caret, direction=1, coarse=False):
+
+STEP_FRACTION = re.compile(r"^(-?\d+)\s*/\s*(-?\d+)(%|px|deg|ms|s)?$")
+NUM_IN_TOKEN = re.compile(
+    r"[+-]?(?:\d+(?:\.\d+)?|\.\d+)"
+    r"(?:/(?:\d+(?:\.\d+)?|\.\d+))?(?:ms|deg|px|s|%)?")
+RANGE_PART = re.compile(r"^-?\d+(?:\.\d+)?(?:%|px)?$|^\d+/\d+$")
+UNIT_SUFFIX = re.compile(r"(ms|deg|px|s|%)$")
+
+
+def _gcd(a, b):
+    return a if b == 0 else _gcd(b, a % b)
+
+
+def step_number_text(text, direction=1, opts=None):
+    """Step one numeric literal in its written form (§6.4). Host
+    policy via opts; returns replacement text or None."""
+    opts = opts or {}
+    mult = opts.get("mult")
+    if mult is None:
+        mult = 10 if opts.get("coarse") else 1
+    m = STEP_FRACTION.match(text)
+    if m:
+        num, den, unit = int(m.group(1)), int(m.group(2)), m.group(3) or ""
+        if den == 0:
+            return None
+        fu = opts.get("fractionUnit")
+        if fu:
+            un, ud = int(fu[0]), int(fu[1])
+            if not ud:
+                return None
+            n = num * ud + direction * mult * un * den
+            d = den * ud
+        else:
+            n = num + direction * mult
+            d = den
+        if d < 0:
+            n, d = -n, -d
+        rng = opts.get("range")
+        if rng:
+            lo, hi = rng
+            if lo is not None:
+                n = max(n, math.ceil(lo * d - 1e-9))
+            if hi is not None:
+                n = min(n, math.floor(hi * d + 1e-9))
+        if n * den == num * d:
+            return None
+        if opts.get("reduceFraction"):
+            g = _gcd(abs(n), d) or 1
+            n, d = n // g, d // g
+        if opts.get("fractionInteger") and d == 1:
+            return str(n) + unit
+        return f"{n}/{d}" + unit
+    m = NUMBER.match(text)
+    if not m:
+        return None
+    written, unit = m.group(1), m.group(2) or ""
+    dec = len(written.split(".")[1]) if "." in written else 0
+    if opts.get("step") is not None:
+        step = opts["step"]
+    elif unit == "%":
+        step = mult
+    elif dec > 0:
+        step = (0.01 if opts.get("decimalStep") == "fixed"
+                else 10 ** -dec) * mult
+    elif opts.get("intStep") is not None:
+        step = opts["intStep"] * mult
+    else:
+        step = mult
+    out_dec = max(dec, 2) if opts.get("decimalStep") == "fixed" and dec else dec
+    cur = float(written)
+    rnd = lambda v: round(v, max(out_dec, 10))
+    nxt = rnd(cur + direction * step)
+    rng = opts.get("range")
+    if rng:
+        lo, hi = rng
+        if lo is not None:
+            nxt = max(nxt, lo)
+        if hi is not None:
+            nxt = min(nxt, hi)
+    nxt = rnd(nxt)
+    if nxt == cur:
+        return None
+    out = f"{nxt:.{out_dec}f}" if out_dec else str(round(nxt))
+    if re.match(r"^-?\.", written):
+        if out.startswith("0."):
+            out = out[1:]
+        elif out.startswith("-0."):
+            out = "-" + out[2:]
+    return out + unit
+
+
+def _rational_of(num_text):
+    if "/" in num_text:
+        a = _rational_of(num_text.split("/", 1)[0])
+        b = _rational_of(num_text.split("/", 1)[1])
+        if b[0] == 0:
+            return 0, 1
+        n, d = a[0] * b[1], a[1] * b[0]
+        if d < 0:
+            n, d = -n, -d
+        g = _gcd(abs(n), d) or 1
+        return n // g, d // g
+    t, sign = num_text, 1
+    if t.startswith("+"):
+        t = t[1:]
+    elif t.startswith("-"):
+        sign, t = -1, t[1:]
+    if "." not in t:
+        return sign * int(t), 1
+    dot = t.index(".")
+    digits = t[:dot] + t[dot + 1:]
+    d = 10 ** (len(t) - dot - 1)
+    n = sign * int(digits or "0")
+    g = _gcd(abs(n), d) or 1
+    return n // g, d // g
+
+
+def number_span_at(tables, text, caret):
     toks = scan(tables, text)
     tok = next((t for t in toks if t.start <= caret <= t.end), None)
     if tok is None:
         return {"found": False}
+    if (tok.text[:1] in ("\"", "'") or HEX_COLOR.match(tok.text)
+            or (tok.text.startswith("/") and "/" in tok.text[1:])):
+        return {"found": False}
+    rel = caret - tok.start
+    parts = tok.text.split("..")
+    if len(parts) == 2 and all(RANGE_PART.match(x) for x in parts):
+        dots = len(parts[0])
+        part_maps = [
+            {"text": parts[0], "start": tok.start, "end": tok.start + dots},
+            {"text": parts[1], "start": tok.start + dots + 2, "end": tok.end}]
+        if dots <= rel <= dots + 2:
+            return {"found": True, "both": True, "start": tok.start,
+                    "end": tok.end, "text": tok.text, "parts": part_maps}
+        for part in part_maps:
+            if part["start"] <= caret <= part["end"]:
+                inner = number_span_at(tables, part["text"],
+                                       caret - part["start"])
+                inner["start"], inner["end"] = part["start"], part["end"]
+                return inner
+        return {"found": False}
+    for m in NUM_IN_TOKEN.finditer(tok.text):
+        start, end = tok.start + m.start(), tok.start + m.end()
+        if not start <= caret <= end:
+            continue
+        hit = m.group(0)
+        um = UNIT_SUFFIX.search(hit)
+        unit = um.group(0) if um else None
+        num_text = hit[:-len(unit)] if unit else hit
+        fraction = "/" in num_text
+        if fraction:
+            decimals = 2
+        elif "." in num_text:
+            decimals = len(num_text.split(".")[1])
+        else:
+            decimals = 0
+        rnum, rden = _rational_of(num_text)
+        unit_num, unit_den = 0, 1
+        if fraction:
+            den = _rational_of(num_text.split("/", 1)[1])
+            if den[0] != 0:
+                n, d = den[1], den[0]
+                if d < 0:
+                    n, d = -n, -d
+                g = _gcd(abs(n), d) or 1
+                unit_num, unit_den = n // g, d // g
+        form = ("percent" if unit == "%"
+                else "fraction" if fraction else "decimal")
+        return {"found": True, "start": start, "end": end, "text": hit,
+                "value": rnum / rden if rden else 0, "unit": unit,
+                "decimals": decimals, "fraction": fraction, "form": form,
+                "rnum": rnum, "rden": rden, "unitNum": unit_num,
+                "unitDen": unit_den, "both": False}
+    return {"found": False}
+
+
+def nudge(tables, text, caret, direction=1, coarse=False):
+    span = number_span_at(tables, text, caret)
+    if not span.get("found") or span.get("both"):
+        return {"found": False}
+    line = text[:span["start"]].count("\n") + 1
     slot = None
-    for t in toks:
-        if t.line == tok.line and t.end <= tok.start:
+    for t in scan(tables, text):
+        if t.line == line and t.end <= span["start"]:
             for p in tables["prims"]:
                 for s in p.get("slots") or []:
                     if s["name"] == t.text:
                         slot = s
-    mult = 10 if coarse else 1
-    raw = tok.text
-    m = FRACTION.match(raw)
-    if m:
-        n, den = float(m.group(1)), float(m.group(2))
-        n += direction * mult
-        rng = (slot or {}).get("range")
-        if rng:
-            if rng.get("min") is not None and n / den < rng["min"]:
-                n = math.ceil(rng["min"] * den)
-            if rng.get("max") is not None and n / den > rng["max"]:
-                n = math.floor(rng["max"] * den)
-        return {"found": True, "start": tok.start, "end": tok.end,
-                "replacement": f"{int(n)}/{int(den)}"}
-    m = NUMBER.match(raw)
-    if not m:
-        return {"found": False}
-    v, unit = float(m.group(1)), m.group(2) or ""
-    decimals = 0
-    if unit == "%":
-        step = 1
-    elif "." in m.group(1):
-        decimals = len(m.group(1).split(".")[1])
-        step = 10 ** -decimals
-    elif slot and slot.get("step") is not None:
-        step = slot["step"]
-    else:
-        step = 1
-    v += direction * step * mult
+    opts = {"coarse": coarse}
+    if (slot and slot.get("step") is not None and not span["fraction"]
+            and span["form"] == "decimal" and span["decimals"] == 0):
+        opts["intStep"] = slot["step"]
     rng = (slot or {}).get("range")
     if rng:
         lo, hi = rng.get("min"), rng.get("max")
-        if unit == "%":
+        if span["unit"] == "%":
             lo = lo * 100 if lo is not None else None
             hi = hi * 100 if hi is not None else None
-        if lo is not None:
-            v = max(v, lo)
-        if hi is not None:
-            v = min(v, hi)
-    if decimals:
-        repl = f"{v:.{decimals}f}"
-    elif v == int(v):
-        repl = str(int(v))
-    else:
-        repl = ("%g" % v)
-    return {"found": True, "start": tok.start, "end": tok.end,
-            "replacement": repl + unit}
+        opts["range"] = [lo, hi]
+    repl = step_number_text(span["text"], direction, opts)
+    return {"found": True, "start": span["start"], "end": span["end"],
+            "replacement": repl if repl is not None else span["text"]}
 
 
-def rename(tables, text, name, new_name):
+
+def rename(tables, text, name, new_name, name_positions=False):
     edits = []
-    for t in scan(tables, text):
-        if unquote(t.text) == name:
-            repl = f'"{new_name}"' if t.text.startswith('"') else new_name
-            edits.append({"start": t.start, "end": t.end, "line": t.line,
-                          "col": t.col, "replacement": repl})
+    if name_positions:
+        for u in name_uses(tables, text, name):
+            edits.append({"start": u["start"], "end": u["end"],
+                          "line": u["line"], "col": u["col"],
+                          "replacement": new_name})
+    else:
+        for t in scan(tables, text):
+            if unquote(t.text) == name:
+                repl = f'"{new_name}"' if t.text.startswith('"') else new_name
+                edits.append({"start": t.start, "end": t.end, "line": t.line,
+                              "col": t.col, "replacement": repl})
     warn = ""
     if (tables.get("reuse") or {}).get("policy") == "deferred-reference":
         warn = "deferred-reference reuse: external referrers may exist and are not rewritten"
     return {"edits": edits, "warning": warn}
 
 
+
 def query(tables, q):
     op, text = q.get("op"), q.get("input", "")
     caret = int(q.get("caret") or 0)
+    direction = int(q.get("direction") or 1)
     if op == "continuations":
         return {"continuations": continuations(tables, text, caret)}
     if op == "docs":
@@ -486,13 +898,23 @@ def query(tables, q):
         return {"valid": not any(d["severity"] == "error" for d in diags),
                 "diagnostics": diags}
     if op == "nudge":
-        return nudge(tables, text, caret, int(q.get("direction") or 1),
-                     bool(q.get("coarse")))
+        return nudge(tables, text, caret, direction, bool(q.get("coarse")))
+    if op == "step":
+        repl = step_number_text(text, direction, q)
+        return {"found": repl is not None, "replacement": repl}
+    if op == "number-span":
+        return number_span_at(tables, text, caret)
+    if op == "correction":
+        return {"suggestion": correction(q.get("name", ""),
+                                         q.get("candidates") or [])}
     if op == "rename":
-        return rename(tables, text, q.get("name", ""), q.get("newName", ""))
+        return rename(tables, text, q.get("name", ""), q.get("newName", ""),
+                      bool(q.get("namePositions")))
     if op == "definitions":
         return {"definitions": definitions(tables, text),
                 "references": references(tables, text)}
+    if op == "name-uses":
+        return {"uses": name_uses(tables, text, q.get("name", ""))}
     return {"error": f"unknown op {op}"}
 
 

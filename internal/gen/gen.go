@@ -23,7 +23,12 @@ func Artifacts(d *decl.Declaration) (map[string]string, error) {
 	out["tables.py"] = pythonTables(d, tables)
 	out["tables.mjs"] = jsTables(d, tables)
 	out["cheat-sheet.md"] = CheatSheet(d)
-	out["llm-prompt.txt"] = LLMPrompt(d)
+	prompt, err := LLMPrompt(d)
+	if err != nil {
+		return nil, err
+	}
+	out["llm-prompt.txt"] = prompt
+	out["llm-help.json"] = llmHelp(d)
 	grammar, err := vscodeGrammar(d)
 	if err != nil {
 		return nil, err
@@ -34,8 +39,12 @@ func Artifacts(d *decl.Declaration) (map[string]string, error) {
 		return nil, err
 	}
 	out["vscode-snippets.json"] = snippets
-	out["registry.json"] = registryPayload(d)
-	out["copilot-instructions.md"] = copilot(d)
+	registry, err := registryPayload(d)
+	if err != nil {
+		return nil, err
+	}
+	out["registry.json"] = registry
+	out["copilot-instructions.md"] = copilot(d, prompt)
 	out["declaration.hash"] = d.Hash + "\n"
 	return out, nil
 }
@@ -227,77 +236,9 @@ func CheatSheet(d *decl.Declaration) string {
 	return b.String()
 }
 
-// LLMPrompt renders the generated prompt/help text (§5).
-func LLMPrompt(d *decl.Declaration) string {
-	var b strings.Builder
-	b.WriteString("# " + d.Stamp() + "\n")
-	b.WriteString("you write " + d.Language.Name + " dsl (version " + d.Language.Version + ").\n\n")
-	if d.Docs.Syntax != "" {
-		b.WriteString(d.Docs.Syntax + "\n\n")
-	}
-	b.WriteString("prims (name: slots with type/default/range):\n")
-	for _, p := range d.Vocabulary.Prims {
-		var slots []string
-		for _, s := range p.Slots {
-			part := s.Name + " " + s.Type
-			if len(s.Default) > 0 {
-				part += "=" + string(s.Default)
-			}
-			if r := decl.RangeString(s.Range); r != "" {
-				part += " [" + r + "]"
-			}
-			if s.Percent {
-				part += " %ok"
-			}
-			if vals := d.SlotValues(s); len(vals) > 0 {
-				part += " one of " + strings.Join(vals, "|")
-			}
-			slots = append(slots, part)
-		}
-		b.WriteString("- " + p.Name + ": " + strings.Join(slots, ", ") + " — " + firstSentence(p.Description) + "\n")
-	}
-	for _, kind := range sortedKeys(d.Vocabulary.Enums) {
-		entries := d.Vocabulary.Enums[kind]
-		var names []string
-		for _, e := range entries {
-			names = append(names, e.Name)
-		}
-		b.WriteString(kind + ": " + strings.Join(names, ", ") + "\n")
-	}
-	if len(d.Keywords) > 0 {
-		var names []string
-		for _, k := range d.Keywords {
-			names = append(names, k.Name)
-		}
-		b.WriteString("keywords: " + strings.Join(names, ", ") + "\n")
-	}
-	return b.String()
-}
-
-func firstSentence(s string) string {
-	if i := strings.Index(s, ". "); i > 0 {
-		return s[:i+1]
-	}
-	return s
-}
-
-func registryPayload(d *decl.Declaration) string {
-	payload := map[string]any{
-		"language": d.Language, "hash": d.Hash,
-		"prims": d.Vocabulary.Prims, "enums": d.Vocabulary.Enums,
-		"catalogs": d.Vocabulary.Catalogs, "keywords": d.Keywords,
-		"contexts": d.Contexts, "statementShapes": d.StatementShapes,
-	}
-	hooks, prims := d.HookCount()
-	payload["hookCount"] = hooks
-	payload["primCount"] = prims
-	b, _ := json.MarshalIndent(payload, "", "  ")
-	return string(b) + "\n"
-}
-
-func copilot(d *decl.Declaration) string {
+func copilot(d *decl.Declaration, prompt string) string {
 	return "<!-- " + d.Stamp() + " -->\n# " + d.Language.Name +
-		" dsl — generated instructions\n\n" + LLMPrompt(d)
+		" dsl — generated instructions\n\n" + prompt
 }
 
 func sortedKeys[V any](m map[string]V) []string {

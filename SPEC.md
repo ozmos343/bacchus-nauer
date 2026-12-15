@@ -652,6 +652,93 @@ snippets json carries no in-file stamp (a stamp key would parse as a
 snippet); the grammar carries `generatedBy`, and the drift check
 covers both files byte for byte.
 
+### 4.11 prompt surface (additive, generator 0.3.0)
+
+the llm prompt row of §5 needs more than vocabulary either: the
+hand-built builder prompts carried an intro, worked file-shape
+examples, a rules block, full prim/slot/blend/keyword descriptions,
+and per-prim examples — the first generated prompt carried syntax
+prose plus first sentences and was thinner (§14.3). descriptions
+already live in the declaration (prim, slot, enum entry, keyword);
+what was missing is the prompt-only prose and the rendering choices.
+a declaration may carry a `prompt` section:
+
+- `intro`: opening line(s). default: `you write <name> dsl
+  (version <version>).`
+- `guide`: language-facing prose/examples rendered after
+  `docs.syntax` and before the vocabulary (file shapes, addressing,
+  clause rules — the condensed grammar a model writes from).
+- `rules`: language-facing rules rendered after the vocabulary.
+  product policy is NOT language: reply shape, layer budgets,
+  apply-mode decisions stay in the host builder, appended after the
+  generated prompt. the boundary is the same one §5 draws for
+  semantics hooks — if it would be wrong in copilot instructions,
+  it is not in the declaration.
+- `primStyle`: `slots` (default; prims render full description plus
+  every slot with default/range/values/% and its description — for
+  languages whose slots are surface syntax) or `prose` (full
+  description only — for clause-list languages whose slots are
+  internal model fields a model must never be taught to write).
+- `keywords` / `enums`: `full` (every entry with description and
+  usage) or `names` (default; one name-list line per kind). a
+  12-keyword language teaches them; a 70-keyword language names
+  them and lets the help tool carry the detail.
+- `primExamples` / `primDefaults`: per-prim example line and
+  default phrasing, keyed by prim name (unknown keys are a
+  declaration error). rendered in both styles and in help topics.
+- expansions in `intro`/`guide`/`rules`: `{{version}}`,
+  `{{prims}}`, `{{keywords}}`, `{{enums:<kind>}}`,
+  `{{catalog:<name>}}`, comma-joined in declaration order, with an
+  optional `:pipe` suffix for ` | `-joining. an unknown expansion
+  fails generation loudly. this is the anti-lag mechanism for
+  prose: an easings list inside a rules block cannot drift from
+  the declared easings.
+
+the help tool data (§5) is generated beside the prompt as
+`llm-help.json`: topic → text for every prim (same rendering as
+the prompt entry), enum entry, keyword, statement shape, and
+catalog, hash-stamped. builders load the generated prompt and help
+data; live data the declaration cannot know (custom palettes,
+system strategies with their moves) is appended by the host at
+call time, never spliced into the generated text.
+
+### 4.12 registry projection (additive, generator 0.3.0)
+
+the registry endpoint payload (§5) is consumed in the shape the
+clients already speak — gigglebitch's is `effects`/`params`/
+`blends`/`detectors`/`palettes`/`dsl_syntax`, not the declaration's
+`prims`/`slots`. that shape is a projection, and the projection is
+declared, not hardcoded per language in the generator. a
+declaration may carry a `registry` section:
+
+- `primsKey`, `slotsKey`: payload keys for prims and their slots
+  (defaults `prims`/`slots`). a prim projects to
+  `{name, description, <slotsKey>: [...]}`; a slot projects to
+  `{name, type, description, default, range, values, percent}`
+  with `range` the derived display string (§5), `values` resolved
+  through `valuesRef`, and absent facts absent (no `percent: false`,
+  no empty `values`).
+- `enums`: map of enum kind → `{key, form}` where form is
+  `entries` (`{name, description}` list) or `names` (bare names).
+- `catalogs`: map of catalog name → `{key}`; the payload value is
+  the declared entry names (live entries are spliced by the host
+  per caller, §5).
+- `keywordsKey`, `syntaxKey`: payload keys for the keyword list
+  (`{name, description, usage}`) and `docs.syntax`.
+- `versionKey` + `versionForm`: `int` parses `language.version`
+  as an integer (generation fails loudly if it cannot), `string`
+  carries it verbatim.
+
+the payload always carries the stamp fields (`generated_from`,
+`declaration_hash`, `language`, `hash`, `primCount`, `hookCount`)
+beside the projected keys, so a consumer-shaped file is still
+hash-pinned. without a `registry` section the payload is the
+declaration-shaped projection slice 1 shipped. with one, the
+generated `registry.json` IS the consumer file — gigglebitch lands
+it as `primitives.json` in the engine package, and the hand copy
+and its cross-check tests are deleted because there is no second
+copy left to police.
+
 ## 5. derivation: one declaration, every artifact
 
 each row: what is derived, its format, and where it lands in the two
@@ -663,9 +750,9 @@ and flagged by hash mismatch, never merged.
 |---|---|---|---|
 | python driver | generated `.py` tables (slot specs, structured ranges, units, percent flags, enum sets, context legality) + small hand-written runtime (§6.7) | replaces `PARAM_RANGES`/`_PERCENT_ACCEPTING` in `dsl.py`; registry union-via-`inspect` becomes a build check | replaces parser module constants + service `PRIMS` table |
 | javascript/typescript driver | generated `.ts`/`.js` tables, same content typed, + small hand-written runtime (§6.7) | replaces hand lists in the ide page parser | replaces `PRIM_NAMES`/`EASING_NAMES`/… in `dsl.ts`, `PRIMS` in `prims.ts` |
-| registry endpoint payload | json, declaration projected for clients (custom catalog entries spliced per caller) | `GET /builder/primitives` | `GET /prims`, `GET /strategies` metadata |
+| registry endpoint payload | json, declaration projected for clients in the shape they consume (§4.12; custom catalog entries spliced per caller) | `primitives.json` in the engine package, served by `GET /builder/primitives` | `GET /prims`, `GET /strategies` metadata |
 | cheat sheet | markdown, generated | `DSL-CHEAT-SHEET.md` — actually generated this time; the docstring becomes true | new; replaces hand grammar summaries |
-| llm prompt + help tool data | text blocks + lookup tables | `registry_prompt_text`, `tool_dsl_help` in `builder.py` | builder prompt grammar section in `pipeline/builder.py` |
+| llm prompt + help tool data | generated text (`llm-prompt.txt`, §4.11) + topic lookup (`llm-help.json`) | `builder.py` loads both; host appends custom palettes + reply policy | `pipeline/builder.py` loads both; host appends live strategies + apply mode |
 | vscode grammar | tmLanguage json | `gigglebitch-vscode` grammar | kinesys `.vsix` grammar (currently behind: no background/voices/output patterns) |
 | vscode snippets | snippets json | extension snippets | extension snippets (8, hand-maintained today) |
 | copilot instructions | markdown | `.github/copilot-instructions.md` where present | 67-line hand summary, generated instead |

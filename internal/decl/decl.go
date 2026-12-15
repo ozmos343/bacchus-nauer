@@ -15,7 +15,7 @@ import (
 )
 
 const SchemaVersion = 1
-const GeneratorVersion = "0.2.0"
+const GeneratorVersion = "0.3.0"
 
 type Declaration struct {
 	Bacchus         int                `json:"bacchus"`
@@ -29,6 +29,8 @@ type Declaration struct {
 	Validate        Validate           `json:"validate"`
 	Docs            Docs               `json:"docs,omitempty"`
 	Editor          *Editor            `json:"editor,omitempty"`
+	Prompt          *Prompt            `json:"prompt,omitempty"`
+	Registry        *Registry          `json:"registry,omitempty"`
 
 	Raw  []byte `json:"-"`
 	Hash string `json:"-"`
@@ -214,6 +216,45 @@ type EditorSnippet struct {
 	Prefix      string   `json:"prefix"`
 	Body        []string `json:"body"`
 	Description string   `json:"description"`
+}
+
+// Prompt is the declaration-carried prompt surface (spec §4.11):
+// prompt-only prose (intro/guide/rules) and rendering choices for
+// the generated llm prompt + help data. vocabulary descriptions
+// already live on prims/slots/keywords/enum entries; product policy
+// (reply shape, apply mode) stays in the host builder.
+type Prompt struct {
+	Intro        string            `json:"intro,omitempty"`
+	Guide        string            `json:"guide,omitempty"`
+	Rules        string            `json:"rules,omitempty"`
+	PrimStyle    string            `json:"primStyle,omitempty"` // slots (default) | prose
+	Keywords     string            `json:"keywords,omitempty"`  // names (default) | full
+	Enums        string            `json:"enums,omitempty"`     // names (default) | full
+	PrimExamples map[string]string `json:"primExamples,omitempty"`
+	PrimDefaults map[string]string `json:"primDefaults,omitempty"`
+}
+
+// Registry is the declared consumer projection of the registry
+// endpoint payload (spec §4.12): the keys/forms clients already
+// speak, projected from the declaration by the generator.
+type Registry struct {
+	PrimsKey    string                     `json:"primsKey,omitempty"`
+	SlotsKey    string                     `json:"slotsKey,omitempty"`
+	Enums       map[string]RegistryEnum    `json:"enums,omitempty"`
+	Catalogs    map[string]RegistryCatalog `json:"catalogs,omitempty"`
+	KeywordsKey string                     `json:"keywordsKey,omitempty"`
+	SyntaxKey   string                     `json:"syntaxKey,omitempty"`
+	VersionKey  string                     `json:"versionKey,omitempty"`
+	VersionForm string                     `json:"versionForm,omitempty"` // int | string
+}
+
+type RegistryEnum struct {
+	Key  string `json:"key"`
+	Form string `json:"form"` // entries | names
+}
+
+type RegistryCatalog struct {
+	Key string `json:"key"`
 }
 
 func Load(path string) (*Declaration, error) {
@@ -471,6 +512,99 @@ func (d *Declaration) Check() []string {
 			}
 			snipNames[sn.Name] = true
 			snipPrefixes[sn.Prefix] = true
+		}
+	}
+	if d.Prompt != nil {
+		p := d.Prompt
+		switch p.PrimStyle {
+		case "", "slots", "prose":
+		default:
+			add("prompt.primStyle: %q, want slots|prose", p.PrimStyle)
+		}
+		for field, v := range map[string]string{
+			"prompt.keywords": p.Keywords, "prompt.enums": p.Enums} {
+			switch v {
+			case "", "names", "full":
+			default:
+				add("%s: %q, want names|full", field, v)
+			}
+		}
+		for field, m := range map[string]map[string]string{
+			"prompt.primExamples": p.PrimExamples,
+			"prompt.primDefaults": p.PrimDefaults} {
+			for name, text := range m {
+				if d.PrimByName(name) == nil {
+					add("%s: %q is not a declared prim", field, name)
+				}
+				if text == "" {
+					add("%s.%s: empty text", field, name)
+				}
+			}
+		}
+	}
+	if d.Registry != nil {
+		r := d.Registry
+		for kind, proj := range r.Enums {
+			if _, ok := d.Vocabulary.Enums[kind]; !ok {
+				add("registry.enums: %q is not a declared enums kind", kind)
+			}
+			if proj.Key == "" {
+				add("registry.enums.%s: key required", kind)
+			}
+			switch proj.Form {
+			case "entries", "names":
+			default:
+				add("registry.enums.%s.form: %q, want entries|names",
+					kind, proj.Form)
+			}
+		}
+		for name, proj := range r.Catalogs {
+			found := false
+			for _, c := range d.Vocabulary.Catalogs {
+				if c.Name == name {
+					found = true
+				}
+			}
+			if !found {
+				add("registry.catalogs: %q is not a declared catalog", name)
+			}
+			if proj.Key == "" {
+				add("registry.catalogs.%s: key required", name)
+			}
+		}
+		switch r.VersionForm {
+		case "", "int", "string":
+		default:
+			add("registry.versionForm: %q, want int|string", r.VersionForm)
+		}
+		if r.VersionKey == "" && r.VersionForm != "" {
+			add("registry.versionForm without versionKey")
+		}
+		// projected keys must not collide with each other or with
+		// the stamp fields the payload always carries
+		keys := map[string]string{
+			"generated_from": "stamp", "declaration_hash": "stamp",
+			"language": "stamp", "hash": "stamp",
+			"primCount": "stamp", "hookCount": "stamp"}
+		claim := func(key, where string) {
+			if key == "" {
+				return
+			}
+			if prev, ok := keys[key]; ok {
+				add("registry: key %q claimed by both %s and %s",
+					key, prev, where)
+			}
+			keys[key] = where
+		}
+		claim(r.PrimsKey, "primsKey")
+		claim(r.KeywordsKey, "keywordsKey")
+		claim(r.SyntaxKey, "syntaxKey")
+		claim(r.VersionKey, "versionKey")
+		for kind, proj := range r.Enums {
+			claim(proj.Key, "enums."+kind)
+		}
+		for name, proj := range r.Catalogs {
+			claim(proj.Key, "catalogs."+name)
 		}
 	}
 	sort.Strings(errs)

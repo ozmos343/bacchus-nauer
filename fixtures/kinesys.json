@@ -82,15 +82,10 @@
     },
     {
       "expect": {
-        "diagnostics": [
-          {
-            "code": "unknown-enum-value",
-            "severity": "error"
-          }
-        ],
-        "valid": false
+        "diagnosticCodes": [],
+        "valid": true
       },
-      "id": "easing-snap-rejected",
+      "id": "easing-snap-valid",
       "input": "opacity: 0 -> 1, 0.3s fixed, ease snap",
       "op": "validate"
     },
@@ -99,21 +94,16 @@
         "diagnosticCodes": [],
         "valid": true
       },
-      "id": "easing-snap-bare-undiagnosed",
+      "id": "easing-snap-bare-valid",
       "input": "opacity: 0 -> 1, 0.3s fixed, snap",
       "op": "validate"
     },
     {
       "expect": {
-        "diagnostics": [
-          {
-            "code": "unknown-enum-value",
-            "severity": "error"
-          }
-        ],
-        "valid": false
+        "diagnosticCodes": [],
+        "valid": true
       },
-      "id": "easing-ease-in-rejected",
+      "id": "easing-ease-in-valid",
       "input": "opacity: 0 -> 1, ease ease-in-cubic",
       "op": "validate"
     },
@@ -242,15 +232,17 @@
       "caret": 22,
       "expect": {
         "continuationsExclude": [
-          "snap",
-          "ease-in-cubic"
+          "ease-in-quad",
+          "ease-in-back"
         ],
         "continuationsInclude": [
           "linear",
           "ease-out-quad",
           "ease-out-cubic",
           "ease-in-out-cubic",
-          "ease-out-back"
+          "ease-out-back",
+          "ease-in-cubic",
+          "snap"
         ]
       },
       "id": "caret-easing-values",
@@ -310,6 +302,15 @@
       "id": "docs-easing",
       "input": "opacity: 0 -> 1, ease ease-out-back",
       "op": "docs"
+    },
+    {
+      "expect": {
+        "diagnosticCodes": [],
+        "valid": true
+      },
+      "id": "easing-ease-in-bare-valid",
+      "input": "scale: 1.4 -> 1.0, 0.35s fixed, ease-in-cubic",
+      "op": "validate"
     },
     {
       "caret": 1,
@@ -391,6 +392,16 @@
       "name": "slam-1",
       "newName": "slam-2",
       "op": "rename"
+    },
+    {
+      "caret": 26,
+      "expect": {
+        "docsContains": "sextic",
+        "found": true
+      },
+      "id": "docs-easing-snap",
+      "input": "opacity: 0 -> 1, ease snap",
+      "op": "docs"
     }
   ],
   "language": "kinesys"

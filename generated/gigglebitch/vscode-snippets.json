@@ -1,0 +1,44 @@
+{
+  "gigglebitch bare-value": {
+    "body": [
+      "mirror vertical"
+    ],
+    "description": "single-slot effect filled positionally",
+    "prefix": "bare-value"
+  },
+  "gigglebitch definition": {
+    "body": [
+      "alias softblur blur mode gaussian radius ?"
+    ],
+    "description": "named definition: layer \u003ceffect\u003e as \u003cname\u003e, alias \u003cname\u003e \u003ceffect\u003e ... ?, sub \u003cname\u003e(args) { ... }",
+    "prefix": "definition"
+  },
+  "gigglebitch keyword-led": {
+    "body": [
+      "layer scanline bands 12 fade screen 80%"
+    ],
+    "description": "keyword-led layer: layer \u003ceffect\u003e \u003cparam\u003e \u003cvalue\u003e ...",
+    "prefix": "keyword-led"
+  },
+  "gigglebitch paren": {
+    "body": [
+      "blur(radius: 8) normal 50%"
+    ],
+    "description": "paren form, layer keyword optional, may span lines",
+    "prefix": "paren"
+  },
+  "gigglebitch reference": {
+    "body": [
+      "use preset vhs_ghost"
+    ],
+    "description": "reference a named layer, alias, sub, or preset (use preset \u003cname\u003e); bare name also works",
+    "prefix": "reference"
+  },
+  "gigglebitch trailing-clause": {
+    "body": [
+      "fade screen 80%"
+    ],
+    "description": "trailing blend/fade clause: blend|fade \u003cblend\u003e [\u003copacity\u003e]; written synonym preserved",
+    "prefix": "trailing-clause"
+  }
+}

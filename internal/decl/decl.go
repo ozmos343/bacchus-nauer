@@ -1,0 +1,393 @@
+// package decl is the bacchus-nauer declaration schema (spec §4):
+// a language's vocabulary declared as data, validated before any
+// generator runs. unknown fields are errors, not ignored.
+package decl
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+)
+
+const SchemaVersion = 1
+const GeneratorVersion = "0.1.0"
+
+type Declaration struct {
+	Bacchus         int               `json:"bacchus"`
+	Language        Language          `json:"language"`
+	Vocabulary      Vocabulary        `json:"vocabulary"`
+	Keywords        []Keyword         `json:"keywords,omitempty"`
+	Contexts        map[string]Context `json:"contexts,omitempty"`
+	StatementShapes []Shape           `json:"statementShapes,omitempty"`
+	Definitions     Definitions       `json:"definitions"`
+	Reuse           Reuse             `json:"reuse"`
+	Validate        Validate          `json:"validate"`
+	Docs            Docs              `json:"docs,omitempty"`
+
+	Raw  []byte `json:"-"`
+	Hash string `json:"-"`
+}
+
+type Language struct {
+	Name           string   `json:"name"`
+	Version        string   `json:"version"`
+	FileExtensions []string `json:"fileExtensions,omitempty"`
+	Comment        string   `json:"comment,omitempty"`
+}
+
+type Vocabulary struct {
+	Prims    []Prim              `json:"prims"`
+	Enums    map[string][]Entry  `json:"enums,omitempty"`
+	Catalogs []Catalog           `json:"catalogs,omitempty"`
+}
+
+type Prim struct {
+	Name         string   `json:"name"`
+	Description  string   `json:"description"`
+	Aliases      []string `json:"aliases,omitempty"`
+	Contexts     []string `json:"contexts,omitempty"`
+	ValueGrammar string   `json:"valueGrammar,omitempty"`
+	Slots        []Slot   `json:"slots,omitempty"`
+}
+
+type Slot struct {
+	Name        string          `json:"name"`
+	Type        string          `json:"type"`
+	Description string          `json:"description"`
+	Default     json.RawMessage `json:"default,omitempty"`
+	Required    bool            `json:"required,omitempty"`
+	Range       *Range          `json:"range,omitempty"`
+	Unit        string          `json:"unit,omitempty"`
+	Percent     bool            `json:"percent,omitempty"`
+	Step        *float64        `json:"step,omitempty"`
+	Hint        string          `json:"hint,omitempty"`
+	Advanced    bool            `json:"advanced,omitempty"`
+	Values      []string        `json:"values,omitempty"`
+	ValuesRef   string          `json:"valuesRef,omitempty"`
+}
+
+type Range struct {
+	Min          *float64 `json:"min,omitempty"`
+	Max          *float64 `json:"max,omitempty"`
+	MinExclusive bool     `json:"minExclusive,omitempty"`
+	MaxExclusive bool     `json:"maxExclusive,omitempty"`
+}
+
+type Entry struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+}
+
+type Catalog struct {
+	Name       string   `json:"name"`
+	Resolution string   `json:"resolution"`
+	Unknown    string   `json:"unknown"`
+	Entries    []string `json:"entries,omitempty"`
+	Open       bool     `json:"open,omitempty"`
+}
+
+type Keyword struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Usage       string   `json:"usage,omitempty"`
+	Contexts    []string `json:"contexts,omitempty"`
+	SynonymOf   string   `json:"synonymOf,omitempty"`
+	Preferred   *bool    `json:"preferred,omitempty"`
+}
+
+type Context struct {
+	Statements []string        `json:"statements,omitempty"`
+	Prims      json.RawMessage `json:"prims,omitempty"` // "all" | "none" | [names]
+	Meta       []string        `json:"meta,omitempty"`
+	Nesting    []string        `json:"nesting,omitempty"`
+}
+
+type Shape struct {
+	ID          string   `json:"id"`
+	Spelling    Spelling `json:"spelling"`
+	Binds       string   `json:"binds,omitempty"`
+	Contexts    []string `json:"contexts,omitempty"`
+	Trailing    []string `json:"trailing,omitempty"`
+	SameModelAs string   `json:"sameModelAs,omitempty"`
+	Docs        ShapeDoc `json:"docs,omitempty"`
+}
+
+type Spelling struct {
+	Leading      string `json:"leading,omitempty"` // keyword | prim | name | literal:<kw>
+	SlotPairs    string `json:"slotPairs,omitempty"` // space | paren | clause-list | none
+	Separators   string `json:"separators,omitempty"`
+	Example      string `json:"example,omitempty"`
+}
+
+type ShapeDoc struct {
+	Description string `json:"description,omitempty"`
+	Example     string `json:"example,omitempty"`
+}
+
+type Definitions struct {
+	Order       string   `json:"order"`
+	Namespace   []string `json:"namespace"`
+	ShadowPrims string   `json:"shadowPrims"`
+	MaxDepth    int      `json:"maxDepth,omitempty"`
+	MaxExpanded int      `json:"maxExpanded,omitempty"`
+}
+
+type Reuse struct {
+	Policy           string   `json:"policy"`
+	Args             []string `json:"args,omitempty"`
+	ExternalResolver bool     `json:"externalResolver,omitempty"`
+	ResolutionOrder  string   `json:"resolutionOrder,omitempty"`
+}
+
+type Validate struct {
+	Unit   string `json:"unit"`
+	DryRun string `json:"dryRun"`
+}
+
+type Docs struct {
+	Syntax string `json:"syntax,omitempty"`
+}
+
+func Load(path string) (*Declaration, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return Parse(raw)
+}
+
+func Parse(raw []byte) (*Declaration, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var d Declaration
+	if err := dec.Decode(&d); err != nil {
+		return nil, fmt.Errorf("declaration parse: %w", err)
+	}
+	d.Raw = raw
+	sum := sha256.Sum256(raw)
+	d.Hash = hex.EncodeToString(sum[:])[:16]
+	if errs := d.Check(); len(errs) > 0 {
+		return nil, fmt.Errorf("declaration invalid:\n  %s", strings.Join(errs, "\n  "))
+	}
+	return &d, nil
+}
+
+var slotTypes = map[string]bool{
+	"int": true, "float": true, "enum": true, "bool": true,
+	"string": true, "color": true, "duration": true, "fraction": true,
+	"custom": true,
+}
+
+func (d *Declaration) Check() []string {
+	var errs []string
+	add := func(f string, a ...any) { errs = append(errs, fmt.Sprintf(f, a...)) }
+	if d.Bacchus != SchemaVersion {
+		add("bacchus: schema version %d, this generator speaks %d", d.Bacchus, SchemaVersion)
+	}
+	if d.Language.Name == "" {
+		add("language.name: required")
+	}
+	if d.Language.Version == "" {
+		add("language.version: required")
+	}
+	if len(d.Vocabulary.Prims) == 0 {
+		add("vocabulary.prims: at least one prim required")
+	}
+	seen := map[string]bool{}
+	for _, p := range d.Vocabulary.Prims {
+		if p.Name == "" {
+			add("prim with empty name")
+			continue
+		}
+		if seen[p.Name] {
+			add("prim %q: duplicate", p.Name)
+		}
+		seen[p.Name] = true
+		if p.Description == "" {
+			add("prim %q: description required (undocumented vocabulary rots)", p.Name)
+		}
+		slotSeen := map[string]bool{}
+		for _, s := range p.Slots {
+			where := fmt.Sprintf("prim %q slot %q", p.Name, s.Name)
+			if s.Name == "" {
+				add("prim %q: slot with empty name", p.Name)
+				continue
+			}
+			if slotSeen[s.Name] {
+				add("%s: duplicate slot", where)
+			}
+			slotSeen[s.Name] = true
+			if !slotTypes[s.Type] {
+				add("%s: unknown type %q", where, s.Type)
+			}
+			if s.Description == "" {
+				add("%s: description required", where)
+			}
+			if !s.Required && len(s.Default) == 0 {
+				add("%s: default required unless required:true ('omitted means what' must be declared)", where)
+			}
+			if s.Type == "enum" && len(s.Values) == 0 && s.ValuesRef == "" {
+				add("%s: enum slot needs values or valuesRef", where)
+			}
+			if s.ValuesRef != "" {
+				if _, ok := d.Vocabulary.Enums[s.ValuesRef]; !ok {
+					add("%s: valuesRef %q not in vocabulary.enums", where, s.ValuesRef)
+				}
+			}
+			if s.Range != nil && s.Range.Min != nil && s.Range.Max != nil && *s.Range.Min > *s.Range.Max {
+				add("%s: range min > max", where)
+			}
+			if s.Percent && s.Type != "float" && s.Type != "int" {
+				add("%s: percent only on numeric slots", where)
+			}
+		}
+	}
+	for kind, entries := range d.Vocabulary.Enums {
+		seenE := map[string]bool{}
+		for _, e := range entries {
+			if e.Name == "" {
+				add("enums.%s: entry with empty name", kind)
+			}
+			if seenE[e.Name] {
+				add("enums.%s: duplicate %q", kind, e.Name)
+			}
+			seenE[e.Name] = true
+		}
+	}
+	for _, c := range d.Vocabulary.Catalogs {
+		switch c.Resolution {
+		case "shipped", "store", "workspace-first", "namespaced":
+		default:
+			add("catalog %q: unknown resolution %q", c.Name, c.Resolution)
+		}
+		switch c.Unknown {
+		case "error", "warning", "deferred":
+		default:
+			add("catalog %q: unknown must be error|warning|deferred", c.Name)
+		}
+	}
+	kwSeen := map[string]bool{}
+	for _, k := range d.Keywords {
+		if kwSeen[k.Name] {
+			add("keyword %q: duplicate", k.Name)
+		}
+		kwSeen[k.Name] = true
+		if k.Description == "" {
+			add("keyword %q: description required", k.Name)
+		}
+	}
+	shapeIDs := map[string]bool{}
+	for _, s := range d.StatementShapes {
+		if shapeIDs[s.ID] {
+			add("statementShape %q: duplicate id", s.ID)
+		}
+		shapeIDs[s.ID] = true
+	}
+	for name, ctx := range d.Contexts {
+		for _, st := range ctx.Statements {
+			if len(shapeIDs) > 0 && !shapeIDs[st] {
+				add("context %q: statement %q is not a declared shape", name, st)
+			}
+		}
+	}
+	switch d.Definitions.Order {
+	case "define-before-use", "forward-refs":
+	default:
+		add("definitions.order: %q, want define-before-use|forward-refs", d.Definitions.Order)
+	}
+	switch d.Reuse.Policy {
+	case "flat-copy", "deferred-reference":
+	default:
+		add("reuse.policy: %q, want flat-copy|deferred-reference", d.Reuse.Policy)
+	}
+	switch d.Validate.DryRun {
+	case "render", "resolve", "none":
+	default:
+		add("validate.dryRun: %q, want render|resolve|none", d.Validate.DryRun)
+	}
+	sort.Strings(errs)
+	return errs
+}
+
+// PrimByName returns the prim or nil.
+func (d *Declaration) PrimByName(name string) *Prim {
+	for i := range d.Vocabulary.Prims {
+		if d.Vocabulary.Prims[i].Name == name {
+			return &d.Vocabulary.Prims[i]
+		}
+		for _, a := range d.Vocabulary.Prims[i].Aliases {
+			if a == name {
+				return &d.Vocabulary.Prims[i]
+			}
+		}
+	}
+	return nil
+}
+
+func (d *Declaration) KeywordByName(name string) *Keyword {
+	for i := range d.Keywords {
+		if d.Keywords[i].Name == name {
+			return &d.Keywords[i]
+		}
+	}
+	return nil
+}
+
+// SlotValues resolves enum values for a slot.
+func (d *Declaration) SlotValues(s Slot) []string {
+	if len(s.Values) > 0 {
+		return s.Values
+	}
+	if s.ValuesRef != "" {
+		var out []string
+		for _, e := range d.Vocabulary.Enums[s.ValuesRef] {
+			out = append(out, e.Name)
+		}
+		return out
+	}
+	return nil
+}
+
+// HookCount counts value-grammar hooks vs prims (spec §4.6 budget).
+func (d *Declaration) HookCount() (hooks, prims int) {
+	for _, p := range d.Vocabulary.Prims {
+		prims++
+		if p.ValueGrammar != "" {
+			hooks++
+		}
+	}
+	return
+}
+
+// RangeString renders the derived display form, never stored (spec §5).
+func RangeString(r *Range) string {
+	if r == nil {
+		return ""
+	}
+	fmtNum := func(f float64) string {
+		if f == float64(int64(f)) {
+			return fmt.Sprintf("%d", int64(f))
+		}
+		return fmt.Sprintf("%g", f)
+	}
+	switch {
+	case r.Min != nil && r.Max != nil:
+		return fmtNum(*r.Min) + " to " + fmtNum(*r.Max)
+	case r.Min != nil:
+		return fmtNum(*r.Min) + " and up"
+	case r.Max != nil:
+		return "up to " + fmtNum(*r.Max)
+	}
+	return ""
+}
+
+// Stamp is the generated-by header content (spec §4.9).
+func (d *Declaration) Stamp() string {
+	return fmt.Sprintf("generated by bacchus-nauer %s (schema %d) from %s declaration %s hash %s — do not edit; regenerate from the definition",
+		GeneratorVersion, SchemaVersion, d.Language.Name, d.Language.Version, d.Hash)
+}

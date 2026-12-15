@@ -1,0 +1,93 @@
+{
+  "kinesys block-build": {
+    "body": [
+      "build lines 5..22 as arc, radius 400, sweep 90, persist section {"
+    ],
+    "description": "build directive: bricks into a shape that persists; body prims ride each brick; directives and links cannot nest inside",
+    "prefix": "block-build"
+  },
+  "kinesys block-create": {
+    "body": [
+      "create dust at word corner, duration 0.3s, lifetime 0.6s {"
+    ],
+    "description": "create directive with an optional body of prims on the spawned unit; directives and links cannot nest inside",
+    "prefix": "block-create"
+  },
+  "kinesys block-on": {
+    "body": [
+      "on word[3] {"
+    ],
+    "description": "on \u003ctarget\u003e { ... } — prims inside inherit the target",
+    "prefix": "block-on"
+  },
+  "kinesys block-section": {
+    "body": [
+      "section bridge, from 1:24 to 1:40 {"
+    ],
+    "description": "section \u003cname\u003e, \u003clyric-range\u003e [, from \u003ctime\u003e to \u003ctime\u003e] [, voice \u003cname\u003e] { ... } — or time-only: section bridge, from 1:24 to 1:40 { ... }",
+    "prefix": "block-section"
+  },
+  "kinesys clause-list": {
+    "body": [
+      "scale: 1.4 -\u003e 1.0, 0.35s fixed, ease-out-back"
+    ],
+    "description": "trailing clauses on a prim line, any order: duration (0.35s fixed | stretch [1/2] | over ...), easing (bare name or ease \u003cname\u003e), hold \u003cd\u003e, stagger \u003c0..1\u003e, on \u003ctarget\u003e, offset (x, y). defaults: stretch, linear, hold 0s, no stagger",
+    "prefix": "clause-list"
+  },
+  "kinesys definition-group": {
+    "body": [
+      "group hook = lines 23..30"
+    ],
+    "description": "group declaration: group \u003cname\u003e = \u003clyric-range\u003e [, ...]; strategy/playbook level (inside on-target it inherits the enclosing body's legality)",
+    "prefix": "definition-group"
+  },
+  "kinesys definition-prim": {
+    "body": [
+      "prim \"drop\" = rotation: -38deg -\u003e 0deg, 0.35s fixed"
+    ],
+    "description": "named prim: prim \"name\" = \u003cprim line\u003e; links aim at the name; forward references work",
+    "prefix": "definition-prim"
+  },
+  "kinesys link": {
+    "body": [
+      "when \"drop\" lands then scale: 1.0 -\u003e 1.1, 0.2s fixed"
+    ],
+    "description": "when \u003ctarget|\"name\"\u003e \u003clands|starts|ends\u003e then \u003cprim|create\u003e, or a condition: when word[3].opacity \u003e= 0.5 then ..., or a state: when word[3] is visible then ... (fires once, on the transition)",
+    "prefix": "link"
+  },
+  "kinesys meta": {
+    "body": [
+      "target: word"
+    ],
+    "description": "context meta lines: layout:/target:/palette: in a strategy; voices/output in a playbook; phrase per line/background in a section. wrong-context meta is a teaching error, never a silent drop",
+    "prefix": "meta"
+  },
+  "kinesys prim-colon": {
+    "body": [
+      "opacity: 0 -\u003e 1, stretch"
+    ],
+    "description": "colon form: \u003cprim\u003e: \u003cvalue\u003e [, \u003cclause\u003e]* — the clause list is any-order, comma-separated (duration, easing, hold, stagger, on, offset)",
+    "prefix": "prim-colon"
+  },
+  "kinesys prim-target-first": {
+    "body": [
+      "skew chars of word[2], -12deg -\u003e 0deg, 0.3s fixed"
+    ],
+    "description": "target-first form: \u003cprim\u003e \u003ctarget\u003e, \u003cvalue\u003e [, \u003cclause\u003e]* — same model as the colon form",
+    "prefix": "prim-target-first"
+  },
+  "kinesys reference": {
+    "body": [
+      "use \"the slam\" as \"slam-1\""
+    ],
+    "description": "zero-argument strategy invocation: use \"name\" [@ vN] [as \"inv\"] [on \u003ctarget\u003e]. unqualified is workspace-first; @system/ is parse-time checked; @handle/ defers",
+    "prefix": "reference"
+  },
+  "kinesys reference-sugar": {
+    "body": [
+      "rgb-split"
+    ],
+    "description": "bare system-treatment name, sugar for use \"@system/\u003cname\u003e\" (hyphens or spaces), optional on \u003ctarget\u003e",
+    "prefix": "reference-sugar"
+  }
+}

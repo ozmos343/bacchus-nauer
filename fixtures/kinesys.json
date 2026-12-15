@@ -1,0 +1,397 @@
+{
+  "cases": [
+    {
+      "expect": {
+        "diagnosticCodes": [],
+        "valid": true
+      },
+      "id": "system-known",
+      "input": "use \"@system/line fade\"",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "unknown-system-strategy",
+            "line": 1,
+            "severity": "error"
+          }
+        ],
+        "valid": false
+      },
+      "id": "system-unknown",
+      "input": "use \"@system/nope\"",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "deferred-namespace",
+            "line": 1,
+            "severity": "warning"
+          }
+        ],
+        "valid": true
+      },
+      "id": "handle-deferred-oz",
+      "input": "use \"@oz/the slam\"",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "deferred-namespace",
+            "severity": "warning"
+          }
+        ],
+        "valid": true
+      },
+      "id": "handle-deferred",
+      "input": "use \"@handle/kitchen sink\" on word[3]",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnosticCodes": [],
+        "valid": true
+      },
+      "id": "unqualified-workspace-first",
+      "input": "use \"the slam\" as \"slam-1\"",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnosticCodes": [],
+        "valid": true
+      },
+      "id": "easing-valid-ease-clause",
+      "input": "opacity: 0 -> 1, 0.3s fixed, ease ease-out-back",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnosticCodes": [],
+        "valid": true
+      },
+      "id": "easing-valid-bare",
+      "input": "scale: 1.4 -> 1.0, 0.35s fixed, ease-out-back",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "unknown-enum-value",
+            "severity": "error"
+          }
+        ],
+        "valid": false
+      },
+      "id": "easing-snap-rejected",
+      "input": "opacity: 0 -> 1, 0.3s fixed, ease snap",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnosticCodes": [],
+        "valid": true
+      },
+      "id": "easing-snap-bare-undiagnosed",
+      "input": "opacity: 0 -> 1, 0.3s fixed, snap",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "unknown-enum-value",
+            "severity": "error"
+          }
+        ],
+        "valid": false
+      },
+      "id": "easing-ease-in-rejected",
+      "input": "opacity: 0 -> 1, ease ease-in-cubic",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnosticCodes": [],
+        "valid": true
+      },
+      "id": "strategy-file",
+      "input": "strategy \"the slam\" version 1 {\n  layout: center-stack\n  target: word\n  rotation: pivot (50%, -120%), -38deg -> 0deg, 0.35s fixed, ease-out-back\n  position: y +180px -> 0px, 0.35s fixed, ease-out-cubic\n}",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnosticCodes": [],
+        "valid": true
+      },
+      "id": "playbook-file",
+      "input": "playbook \"namespaces\" for song demo_song {\n  group hook = lines 23..30\n  section intro, lines 1..4 {\n    use \"@system/line fade\"\n  }\n}",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnosticCodes": [],
+        "valid": true
+      },
+      "id": "comment-ignored",
+      "input": "# opacity: 0 -> 1, ease snap\nopacity: 0 -> 1, stretch",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "unknown-prim",
+            "col": 1,
+            "line": 1,
+            "severity": "error",
+            "suggestion": "rotation"
+          }
+        ],
+        "valid": false
+      },
+      "id": "unknown-prim-suggests",
+      "input": "rotaton: -12deg -> 0deg, 0.3s fixed",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "duplicate-definition",
+            "line": 2,
+            "severity": "error"
+          }
+        ],
+        "valid": false
+      },
+      "id": "duplicate-group",
+      "input": "group hook = lines 1..4\ngroup hook = lines 5..8",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "shadows-prim",
+            "line": 1,
+            "severity": "warning"
+          }
+        ],
+        "valid": true
+      },
+      "id": "shadow-prim-warning",
+      "input": "prim \"opacity\" = opacity: 0 -> 1, stretch",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "out-of-range",
+            "severity": "error"
+          }
+        ],
+        "valid": false
+      },
+      "id": "slot-out-of-range",
+      "input": "opacity o0 2",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "unknown-enum-value",
+            "severity": "error"
+          }
+        ],
+        "valid": false
+      },
+      "id": "content-mode-unknown",
+      "input": "content mode bogus",
+      "op": "validate"
+    },
+    {
+      "caret": 10,
+      "expect": {
+        "continuationsExclude": [
+          "o0",
+          "mode"
+        ],
+        "continuationsInclude": [
+          "a0",
+          "a1",
+          "pivotX",
+          "pivotY",
+          "ease"
+        ]
+      },
+      "id": "caret-prim-slots",
+      "input": "rotation: ",
+      "op": "continuations"
+    },
+    {
+      "caret": 22,
+      "expect": {
+        "continuationsExclude": [
+          "snap",
+          "ease-in-cubic"
+        ],
+        "continuationsInclude": [
+          "linear",
+          "ease-out-quad",
+          "ease-out-cubic",
+          "ease-in-out-cubic",
+          "ease-out-back"
+        ]
+      },
+      "id": "caret-easing-values",
+      "input": "opacity: 0 -> 1, ease ",
+      "op": "continuations"
+    },
+    {
+      "caret": 0,
+      "expect": {
+        "continuationsInclude": [
+          "strategy",
+          "playbook",
+          "section",
+          "use",
+          "background",
+          "voices",
+          "output",
+          "rotation",
+          "opacity"
+        ]
+      },
+      "id": "caret-line-start",
+      "input": "",
+      "op": "continuations"
+    },
+    {
+      "caret": 13,
+      "expect": {
+        "continuationsInclude": [
+          "upper",
+          "lower",
+          "swap",
+          "replace",
+          "regex"
+        ]
+      },
+      "id": "caret-content-mode-values",
+      "input": "content mode ",
+      "op": "continuations"
+    },
+    {
+      "caret": 2,
+      "expect": {
+        "docsContains": "pivot",
+        "found": true
+      },
+      "id": "docs-prim",
+      "input": "rotation: pivot (50%, -120%), -38deg -> 0deg",
+      "op": "docs"
+    },
+    {
+      "caret": 24,
+      "expect": {
+        "docsContains": "overshoots",
+        "found": true
+      },
+      "id": "docs-easing",
+      "input": "opacity: 0 -> 1, ease ease-out-back",
+      "op": "docs"
+    },
+    {
+      "caret": 1,
+      "expect": {
+        "docsContains": "workspace-first",
+        "found": true
+      },
+      "id": "docs-use-namespace",
+      "input": "use \"@oz/the slam\"",
+      "op": "docs"
+    },
+    {
+      "caret": 3,
+      "expect": {
+        "docsContains": "section",
+        "found": true
+      },
+      "id": "docs-background",
+      "input": "background footage \"x.mp4\"",
+      "op": "docs"
+    },
+    {
+      "caret": 9,
+      "expect": {
+        "docsContains": "range 0 to 1",
+        "found": true
+      },
+      "id": "docs-slot",
+      "input": "opacity o0 0.5",
+      "op": "docs"
+    },
+    {
+      "caret": 12,
+      "expect": {
+        "found": true,
+        "replacement": "-37deg"
+      },
+      "id": "nudge-deg-negative",
+      "input": "rotation: -38deg -> 0deg, 0.35s fixed",
+      "op": "nudge"
+    },
+    {
+      "caret": 18,
+      "expect": {
+        "found": true,
+        "replacement": "51%"
+      },
+      "id": "nudge-percent",
+      "input": "rotation: pivot (50%, -120%), -38deg -> 0deg",
+      "op": "nudge"
+    },
+    {
+      "caret": 19,
+      "expect": {
+        "found": true,
+        "replacement": "0.36s"
+      },
+      "id": "nudge-seconds",
+      "input": "opacity: 0 -> 1, 0.35s fixed",
+      "op": "nudge"
+    },
+    {
+      "caret": 26,
+      "expect": {
+        "found": true,
+        "replacement": "2/2"
+      },
+      "id": "nudge-fraction",
+      "input": "opacity: 0 -> 1, stagger 1/2",
+      "op": "nudge"
+    },
+    {
+      "expect": {
+        "editCount": 2,
+        "warningContains": "deferred-reference"
+      },
+      "id": "rename-deferred-warning",
+      "input": "use \"the slam\" as \"slam-1\"\nwhen \"slam-1\" ends then scale: 1.0 -> 1.1, 0.2s fixed",
+      "name": "slam-1",
+      "newName": "slam-2",
+      "op": "rename"
+    }
+  ],
+  "language": "kinesys"
+}

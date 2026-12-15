@@ -1324,3 +1324,185 @@ replaces:
 the consolidation is done when a vocabulary change is a one-line
 declaration edit plus regeneration, in both languages, proven by
 fixtures — not when the copies merely agree today.
+
+## 13. risks and mitigations
+
+oz asked what downsides of the central-generator approach he might not
+be noticing. these, in priority order. each risk is marked with whether
+slice 1 actually tests it or it remains open after slice 1 — a risk
+slice 1 does not test does not get to be called handled.
+
+### 13.1 sample bias / overfit
+
+the audit's n=2 built languages are not independent samples.
+gigglebitch took its surface from kinesys; then kinesys adopted
+gigglebitch's design plan back (§2). what looks like a shared kernel may
+be one family's shape, converged by hand, not a universal. a generator
+built from this sample may generate *our* languages beautifully and be
+wrong about languages in general — and worse, may bias the next language
+toward the family shape before its own shape is known.
+poop-structures is the standing counterexample: general programming,
+process semantics, partial programs, non-keyboard input (§2.3). it does
+not fit, and the spec's seams (§3.2, §3.4) are a bet about where it will
+press, made without a single example program to test against.
+
+mitigations: slice 1's migration proof runs on both built languages
+without surface changes (§10), which at least proves the kernel covers
+the family without contortion; poop-structures seams are named and its
+syntax explicitly not pre-decided; a ruby driver (§11.1) is a generality
+test for codegen against a language family the kit was not derived
+from; the definition format is versioned (§4.9) so it can change when a
+real counterexample lands.
+
+**slice 1 tests:** family coverage. **remains open:** universality —
+only poop-structures (or a genuinely foreign language) tests that, and
+it cannot until its surface exists.
+
+### 13.2 abstraction tax / meta-recursion
+
+every language quirk needs definition-format expressiveness or a hook:
+kinesys pivot/replace-with value grammars, gigglebitch blend clause and
+sub snapshot semantics, dual spellings, synonym memory. too weak a
+format and escape hatches proliferate until generated tooling is no
+longer the whole story — the declaration becomes a fig leaf over
+hand-written everything. too strong and the definition format becomes
+another dsl, needing its own editor services, diagnostics, and docs —
+the kit, recursively, with the same drift problems one level up. there
+is no stable point that can be derived in advance; there is only
+watching which side the pressure comes from.
+
+mitigations: explicit hook budget — hook count reported per language
+(§4.6, §10), hooks typed and few; every escape recorded as
+generator-gap evidence (§5), so format growth is driven by counted
+need, not speculation; definition format stays data (json, §4) rather
+than growing syntax, which caps how dsl-like it can become without a
+deliberate spec change.
+
+**slice 1 tests:** hook counts on both languages, format expressiveness
+against real quirks. **remains open:** where the equilibrium sits;
+that is learned over languages, not in one slice.
+
+### 13.3 blast radius / versioning
+
+one generator change regenerates every language. the central thing is
+also the central failure: a generator bug, a schema change, or a bad
+release touches gigglebitch, kinesys, and everything after them at
+once. the same centralization that deletes drift concentrates risk.
+
+mitigations: generator version pinned per consuming language — a
+language regenerates when it chooses, not when the kit releases;
+definition hash + generator version in every generated header (§4.9);
+staged regeneration (one language first, fixtures green, then the
+rest); drift test (§5) makes regeneration diffs reviewable before they
+land; checked-in generated code means a broken generator cannot break
+running languages — they keep shipping the last good generation while
+the generator gets fixed.
+
+**slice 1 tests:** pinning, headers, drift test, staged regeneration
+across two languages. **remains open:** blast radius at n>2 languages,
+and schema-major migration (§4.9) under real pressure.
+
+### 13.4 generated-code debugging
+
+errors and stack traces will point into generated code nobody wrote.
+debugging a validation failure through generated tables is slower than
+through hand-written code, and the temptation to just edit the
+generated file — recreating the fork — arrives exactly when someone is
+tired and the bug is urgent.
+
+mitigations: generated code is readable code — named tables, comments
+citing the definition entry each block came from, no minified cleverness;
+diagnostics carry definition-line attribution where the fault is in the
+definition, so the error points at the authored artifact; the
+never-edit-generated rule is enforced by the drift test (§5), not by
+convention — an edited generated file fails tests immediately, while
+the context is fresh, instead of drifting silently.
+
+**slice 1 tests:** readability and drift enforcement in practice.
+**remains open:** attribution quality for deep semantic errors; learned
+from real debugging sessions.
+
+### 13.5 homogenization
+
+a registry-shaped definition biases future languages toward looking
+alike: keyword-led lines, slot pairs, the same completion popup, the
+same docs strip. languages must feel like themselves — the same rule as
+themes being reskins that must feel like the thing, not palette swaps.
+bespoke editor ux may not generate well: gigglebitch's slider mirror and
+written-form nudging, kinesys's stage preview, poop-structures' chunk
+input. if the generated editor is merely adequate everywhere, each
+language loses the specific feel that made it worth building, and the
+kit becomes a homogenizer with good intentions.
+
+mitigations: statement shapes and editor services are declared/generated
+at the analysis layer (§6), while rendering and bespoke interaction stay
+host-owned — the kit generates what is valid, documented, and
+completable, not how it feels; per-language editor extensions are
+allowed on top of generated services, recorded as extensions rather
+than forks; the poop-structures seam (§3.4) explicitly protects a
+non-keyboard, non-popup input model from being designed out.
+
+**slice 1 tests:** whether gigglebitch/kinesys ides keep their feel on
+generated services. **remains open:** whether the *next* language gets
+designed toward the kit instead of toward itself. that is a discipline
+risk, not a code risk, and no test catches it.
+
+### 13.6 per-language work does not go to zero
+
+driver runtimes are hand-written per language (§5, §6.7): python and js
+runtimes implement the §6 algorithms against generated tables. fixtures
+are the only thing keeping them honest, so fixture completeness becomes
+load-bearing — and incomplete fixtures give false confidence, which is
+worse than no fixtures, because it converts unknown drift into assumed
+agreement. the audit's forks diverged in exactly the places nobody
+tested.
+
+mitigations: fixture corpus seeded from both existing suites, not
+imagination (§8.2); fixture gaps declared visibly (the kinesys python
+serializer deviation, §11.2, is marked in fixtures, not hidden);
+continuation/diagnostic fixture kinds cover editor behavior, not just
+validity; a driver change without fixture coverage for the changed
+behavior is incomplete work by definition.
+
+**slice 1 tests:** fixture corpus against go reference + both drivers.
+**remains open:** completeness itself — unknowable in advance, only
+improvable every time a real divergence is found and pinned.
+
+### 13.7 opportunity cost / yak-shave
+
+kit work is not language work and not music work. a generator for dsls
+is two levels of meta away from a song a day, and meta work expands:
+there is always one more derivation, one more layer, one more language
+it could host. the failure mode is a beautiful kit and no new languages
+written in it.
+
+mitigations: migration-proof acceptance (§10) — slice 1 is done when
+two real languages run on it, not when the kit feels complete; slice
+discipline (§9 non-goals) with later layers as named seams, not
+roadmap commitments; the consolidation roadmap (§12) sequences kit work
+against direct fixes so the kit never becomes the reason a live bug
+waits.
+
+**slice 1 tests:** whether slice 1 ships at slice size. **remains
+open:** every later layer's cost/benefit, judged when proposed, with
+this section as the standing objection.
+
+### 13.8 hostile-input properties replicate too
+
+generated parsers and validators must preserve the properties the
+hand-written ones earned: expansion caps, depth limits, no eval,
+tolerant collect-all errors, bounded work on hostile input (§4.8,
+§6.1, §6.6). centralization cuts both ways — a generator bug in cap
+handling or error tolerance replicates into every language at once,
+including the public validate endpoints.
+
+mitigations: caps and bounds are declaration data (§4.8), generated
+into every driver, not re-implemented per language; hostile-input cases
+are fixture cases (§8) — oversized expansion, deep nesting, malformed
+unicode, unterminated blocks — run against reference and drivers alike;
+the tolerant-scan never-throws contract (§6.1) is fixture-tested with
+fuzz-ish inputs, not just curated ones.
+
+**slice 1 tests:** caps/tolerance fixtures on both languages' drivers.
+**remains open:** novel hostile classes; the fixture corpus grows by
+incident, like every security corpus.

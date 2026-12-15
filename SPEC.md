@@ -1,0 +1,1071 @@
+# bacchus-nauer — a language kit for making dsls
+
+status: spec v0, 2026-12-15. commissioned by oz ("spec the kit — registry
++ editor services first") after a same-day audit of gigglebitch, kinesys,
+and poop-structures. this document is the formalized spec: slice 1 is
+defined tightly enough to build without a second go; underspecified edges
+are decided here and marked as decisions (§11); the spec gets amended as
+building teaches.
+
+the name is oz's typo — "Bacchus Nauer" for Backus-Naur form (John Backus,
+Peter Naur) — kept per the typos-become-infrastructure rule. rename is
+cheap if oz objects; nothing else in this spec depends on the name.
+
+## 1. what it is, what it is not
+
+bacchus-nauer is a **layered language kit**: shared machinery for building
+small domain languages of the kind we keep building — keyword-led,
+vocabulary-driven, edited in a browser ide, validated by an api, taught
+to an llm through a generated prompt. a language built on the kit is
+"declare vocabulary + semantics," not "write another little compiler."
+
+it is **not a parser generator**. bnf is a notation for writing a grammar
+down; yacc and its descendants (Peggy, nearley, Ohm, Langium, tree-sitter)
+turn a grammar into a parser. that layer is solved, and it is the cheap
+20% of each of our dsls. if all bacchus-nauer did was grammar-in,
+parser-out, it would save the easiest part and leave the expensive part —
+registry, editor services, error model, docs, validation, drift control —
+to be rebuilt per language, which is exactly the cost the audit measured.
+
+it is also not:
+
+- **a grammar notation.** no new syntax for describing syntax in slice 1.
+  a bnf-like input format may arrive later as one way to declare statement
+  shapes (§4.7); it is not the product.
+- **a runtime.** no rendering, no audio, no typography. semantics stay in
+  the host language's engine. the kit knows vocabulary, values, names, and
+  editing; the host knows what anything *does*.
+- **a forced common surface.** gigglebitch layers and kinesys playbooks do
+  not become the same language. where the audit found divergences, the kit
+  parameterizes them (§3.3); it does not pick a winner.
+- **a pre-decision about poop-structures.** that language's surface waits
+  on oz's answer to what arrives first when a song starts in his head.
+  slice 1 must be buildable and useful without touching that question,
+  and must not silently answer it (§3.4).
+
+the one-sentence version: **one declaration of the vocabulary, as data,
+from which parser validation, editor services, docs, cheat sheet, llm
+prompt, and editor grammars are all derived — with a conformance-fixture
+corpus as the contract that keeps every implementation honest.**
+
+## 2. audit evidence
+
+audited 2026-12-15, reading code and specs, not memory. numbers below are
+the reason this project exists; if they stop being true, the spec's
+priorities should be revisited.
+
+### 2.1 gigglebitch
+
+- canonical parser/compiler/serializer:
+  `~/workspace/gigglebitch-core/gigglebitch/dsl.py`, 3,037 lines,
+  hand-written recursive descent, no parser generator.
+- a **second full parser implementation in js** inside
+  `~/workspace/vercel-apps/gigglebitch/index.html` (7,568 lines total;
+  parser/serializer ≈ lines 1313–2878), plus ~1,900 lines of ide services
+  (≈ lines 4137–6100): slot-aware autocomplete, docs-at-caret, written-form
+  number nudging, highlighting, live validation, go-to-definition,
+  find-all-uses, rename. tested separately by `test-frontend-dsl.mjs`
+  (2,610 lines).
+- registry: `gigglebitch-core/gigglebitch/primitives.json` (953 lines) —
+  29 effects, 71 params, 20 blends, 16 palettes, 4 detectors, 12 keywords —
+  **duplicated** at `gigglebitch-api/primitives.json`.
+- ranges are stored as human strings (`"4 to 20"`,
+  `"0.0 and up (no cap)"`), so the parser **re-declares** them as
+  structured data in `PARAM_RANGES` / `_PERCENT_ACCEPTING`
+  (dsl.py:156–215), and a test cross-checks that the copies agree. the
+  registry is the source of truth except where it isn't.
+- the cheat sheet (`DSL-CHEAT-SHEET.md`, 488 lines) is a static file,
+  despite a docstring in `gigglebitch-api/server.py` claiming it is
+  generated from the registry "so the two cannot drift." the code reads
+  the file. drift is real and currently unguarded.
+- what already works and must be preserved: slot-aware autocomplete
+  derived from the live registry (`GET /builder/primitives`), docs strip
+  following the caret, nudging that follows the written form (`50%` steps
+  a point, `1/8` steps an eighth), `ParamValue{raw, value}` written-form
+  preservation as a designed invariant (text view ⇄ slider view is
+  lossless), collect-all per-line errors with did-you-mean, warnings on a
+  separate channel, `POST /dsl/validate` always-200
+  `{valid, layers, errors, warnings, normalized}` plus a 128×128 dry-run
+  render, because parseable ≠ renderable.
+- reuse model: named layers with flat-copy `use` (expansion baked at parse
+  time), alias `?` placeholders that omit rather than error, subs with
+  declared signatures validated against every destination slot the arg
+  fills, enter/exit scope ops in the ir (snapshot semantics, not macro
+  expansion), define-before-use, definitions may shadow effect names with
+  a warning.
+
+### 2.2 kinesys
+
+- canonical python package `~/workspace/suno/lyric-video/dsl/` — parser
+  1,723 lines, ~2,950 lines total, spec at v0.3 (1,062 lines), 127 tests.
+- a **byte-identical vendored copy** in `~/workspace/kinesys-service/`,
+  synced by hand; currently in sync, nothing enforces it.
+- a **3,790-line typescript fork** (`vercel-apps/kinesys/src/dsl.ts`)
+  diverged in both directions: it has the serializer, exact-rational
+  written-form preservation, and did-you-mean that python lacks; it lacks
+  `build`, named prims, `voices`, `background`, `output` that python has;
+  and it has playground-only extension clauses python would reject.
+- vocabulary declared in **at least six places**: parser module constants,
+  service `PRIMS` table, `prims.ts` `PRIMS`, `dsl.ts` name lists, the
+  vscode tmLanguage grammar, snippets, copilot instructions, the builder
+  prompt. they already disagree: python knows 5 easings, ts completion
+  offers 10.
+- a live namespace bug in three places: checks test the literal string
+  `"handle"` where the parser stores the actual handle, so
+  `use "@oz/the slam"` silently resolves as if unqualified — no warning,
+  no registry error. hand-rolled namespace handling is exactly what a
+  kernel gets right once.
+- vocabulary model: prims closed (10 attributes, bespoke value grammars —
+  rotation `pivot (50%, -120%)`, kerning `pair "av"`, content
+  `replace … with …`), strategies open and user-defined, zero-argument
+  invocation, by-name deferred resolution at render, versions float by
+  default and pin with `@ v2`, workspace shadows system, system library
+  of 8 strategies written in the language itself.
+- `prims.ts` `PrimDef` is the richest registry shape in the codebase:
+  `fields[]` with min/max/step/hint/advanced. slice 1's schema starts
+  from that shape, not from gigglebitch's string ranges.
+- validate endpoint: same always-200 shape as gigglebitch, no dry-run —
+  a deliberate deviation, recorded as such. additive json ir with
+  omit-when-unset keys, so old files compile byte-identical; a discipline
+  worth stealing wholesale (§7.3).
+
+### 2.3 poop-structures
+
+spec-seed only (`~/workspace/poop-structures/SPEC.md`), no implementation,
+and — the audit's most important fact about it — **not one example program
+or syntax fragment in the entire spec**. the surface is a set of
+constraints: its own grammar (embedded javascript secondary, never the
+core), programmatic for real (loops, conditionals, variables, functions),
+audio and notes both first-class values, live-coding first, two file
+kinds declared by preamble (live process vs finished reproducible
+product), freeze/bake carrying timing metadata, rapid entry without a
+keyboard via a specialised input layer, partial/broken text as the normal
+state with quarantine-and-keep-playing as the correct behavior.
+
+it breaks the prim/slot model in five places: general programming with
+user-extensible vocabulary; streaming/process semantics (the program is a
+process that runs, where gigglebitch/kinesys programs are values that
+compile); partial programs as the normal state; non-keyboard input
+constraining the grammar itself, upstream of any kit; audio values that
+are big, binary, and provenance-carrying. where it fits: the built-in
+layer (voices, transforms, sample sources) is registry-shaped, and "valid
+continuations as large tap targets" is slot-aware completion generalized
+to grammar positions — the same machinery, pointed elsewhere.
+
+### 2.4 the conclusion the spec encodes
+
+neither parser is the expensive part. keeping three to six descriptions
+of the same language in agreement is. both built languages forked the
+same way — python canonical, js/ts ide — because editor services live in
+the browser and canonical validation lives in the service. any kit that
+is itself written in one of those languages and consumed by the other
+side as a copy re-creates the fork one level up. hence the central
+decision (§11, tacitus's call, oz can overrule):
+
+**the declaration is data** — a typed, schema-validated registry document
+both python and ts consume — **plus a typescript reference implementation
+of the editor services** (they live in the browser), **generated python
+tables** for canonical parsers, and a **shared conformance-fixture corpus**
+(input text → expected parse/validate/completion results) that every
+implementation must pass. implementations stay replaceable; the
+declaration and the fixtures are the contract.
+
+## 3. layer map
+
+### 3.1 slice 1: registry + editor services
+
+slice 1 is exactly two things, and the derivation machinery between them:
+
+1. **the registry declaration** (§4): a schema for declaring a language's
+   vocabulary — prims, slots, vocabulary kinds, keywords, context
+   legality, statement shapes, value-grammar hooks — as data, validated
+   against a versioned schema.
+2. **editor services** (§6): the tolerant, never-throwing analysis layer
+   an ide needs — slot analysis at caret, docs-at-caret, number spans and
+   nudging, definition-graph navigation, diagnostics — implemented once
+   in typescript against the declaration.
+3. **derivation** (§5): generators that turn one declaration into parser
+   validation tables (python + ts), autocomplete model, docs data, cheat
+   sheet, llm prompt/help, vscode grammar + snippets, registry endpoint
+   payload, copilot instructions. generated artifacts are checked in by
+   the consuming project and stamped with the declaration hash; hand
+   edits to generated files are a build error, not a workflow.
+4. **conformance fixtures** (§8): the corpus that proves the python and
+   ts sides agree, replacing cross-check tests between hand copies with
+   generation + fixtures.
+
+slice 1 does not include a parser. both existing parsers keep parsing.
+what changes is where their vocabulary, ranges, docs, and editor behavior
+come from: one declaration instead of three to six hand copies.
+
+### 3.2 later layers, as named seams
+
+each later layer is named here with what slice 1 must not foreclose. none
+of them is designed in this spec beyond the seam.
+
+- **values/literals.** raw + resolved value pairs, exact rationals,
+  `%`/fraction/px/deg/s/ms spellings, range literals with roll-timing as
+  policy, written-form nudging, serializer that never rewrites spelling,
+  verbatim raw spans. slice 1 seam: slot types and units are declared
+  structurally (§4.3) so the literal layer has something to attach to;
+  number-span lookup and nudging (§6.4) are specified against written
+  forms, not float values.
+- **definitions/reuse/resolution.** namespaces, shadowing-with-warning,
+  flat-copy vs deferred-reference policy, float/pin versions, resolver
+  callbacks, depth/size caps, args validated against destination slots,
+  scope-op hooks. slice 1 seam: the definition graph (§6.5) is specified
+  as data the host parser supplies, and reuse policy is a declaration
+  field (§4.8), not a kit assumption.
+- **expression/control-flow core.** literals, names, calls, let/fn, if,
+  loops, pattern combinators — the general-programming substrate
+  poop-structures demands, opt-in per language, with the registry
+  vocabulary callable from inside it. gigglebitch/kinesys would use little
+  or none. slice 1 seam: statement shapes (§4.7) are declared, so an
+  expression statement is one more shape, not a redesign.
+- **incremental, error-tolerant parsing.** partial asts, chunk
+  quarantine, valid-continuation queries over incomplete input. required
+  by poop-structures; honestly useful for both existing ides. slice 1
+  seam: editor services already operate on tolerant scans of partial
+  input (§6.1); the seam is that scan results must be expressible as
+  partial structure, not just token lists.
+- **host/runtime contract.** clock/cycle, transactional hot-swap at
+  boundaries, stream/record sinks, seeded-vs-live capability
+  declarations, bake/cache/provenance value model. this is where
+  "language kit" shades into "live runtime"; the kit defines the
+  interface, never owns webaudio or a renderer. slice 1 seam: the
+  validate contract's dry-run hook (§7.2) is the thin end of this —
+  host-supplied execution behind a declared interface.
+
+### 3.3 divergences the kit parameterizes, not picks
+
+the audit found places where the two built languages made opposite
+choices, both right for their domain. slice 1 encodes each as declaration
+data or a host hook. a kit that picks a winner here makes one language
+contort, and contortion is how kits die.
+
+| divergence | gigglebitch | kinesys | kit treatment |
+|---|---|---|---|
+| reuse semantics | flat copy, baked at parse time | by-name reference, resolved at render | `reuse.policy` declaration field (§4.8) |
+| invocation arguments | rich: `?` placeholders, declared sub signatures | zero-argument; name/version/target only | zero-arg is a first-class shape, not a degenerate case (§4.7) |
+| definition order | define-before-use; cycles structurally impossible | forward references allowed, validation pass | `definitions.order` field; definition graph carries both (§6.5) |
+| value syntax | uniform slot types | per-prim bespoke value grammars | custom value-grammar hook per prim (§4.6) |
+| statement shapes | trailing `blend/fade` clause, synonym memory, contextual `palette … mode …` | dual spellings, any-order comma clauses, context legality as 8 boolean flags | statement shapes + context legality as declaration data (§4.5, §4.7) |
+| error recovery | collect-all per line, did-you-mean | python fail-fast; ts tolerant with did-you-mean | collect-all tolerant model is the kit contract (§6.6); fail-fast hosts adapt at their boundary |
+| written-form preservation | full, both implementations | ts full, python half | kit contract is full (§7.3); python kinesys catching up is migration work, not a spec concession |
+| validate dry-run | 128px render, parseable ≠ renderable | none, deliberate | host hook, declared per language (§7.2) |
+
+### 3.4 what slice 1 must not foreclose
+
+- **poop-structures' surface.** no slice-1 decision may assume
+  keyboard-entered keyword lines as the only input mode, complete valid
+  input as the normal state, or a fixed prim vocabulary as the whole
+  language. concretely: valid-continuation queries (§6.2) return
+  structured continuations an input layer can render as large targets,
+  not just completion strings; diagnostics (§6.6) support quarantine
+  (this chunk is broken, the rest stands), not only reject; the registry
+  (§4) describes a built-in layer, with user-extensible vocabulary named
+  as a seam, not ruled out.
+- **a third implementation language.** declaration-as-data + fixtures
+  means a rust or go consumer is a generator target plus a fixture run,
+  not a rewrite of the kit. generators are therefore specified by their
+  output contract (§5), not by shared code.
+- **languages without an ide.** everything derived must be usable
+  headless: validation tables, cheat sheet, and llm prompt have no
+  browser dependency. editor services are one consumer of the
+  declaration, not the reason it exists.
+
+## 4. the registry declaration
+
+a language's declaration is a single json document (decision, §11:
+json, because both existing registries and both consumer languages
+already speak it; a typed authoring layer may generate it later, the
+document is the contract). it is validated against the bacchus-nauer
+schema before any generator runs; an invalid declaration is a build
+error with positioned messages, never a runtime surprise. every field
+below exists because at least one audited language needs it; fields are
+marked with their origin where that is not obvious.
+
+### 4.1 document shape
+
+```json
+{
+  "bacchus": 1,
+  "language": {
+    "name": "gigglebitch",
+    "version": "2",
+    "fileExtensions": [".glitch"],
+    "comment": "#"
+  },
+  "vocabulary": { "...": "kinds, §4.2" },
+  "keywords": [ "... §4.4" ],
+  "contexts": { "...": "§4.5" },
+  "statementShapes": [ "... §4.7" ],
+  "definitions": { "...": "§4.8" },
+  "reuse": { "...": "§4.8" },
+  "validate": { "...": "§7" }
+}
+```
+
+- `bacchus` is the schema version (§4.9). required, integer.
+- `language.name` / `language.version` identify the language and its
+  surface version. the version is the language's own (gigglebitch dsl v2,
+  kinesys v0.3), carried into generated artifacts and the registry
+  endpoint so consumers can tell what they are looking at.
+- unknown top-level fields are an error, not ignored. silent ignoring is
+  how declarations drift from schemas.
+
+### 4.2 vocabulary kinds
+
+vocabulary is organized into **kinds**. a kind is a named category of
+things the language can reference, with a declaration shape per kind.
+slice 1 defines four kind shapes; a language declares the kinds it has.
+
+- **`prims`** — invocable vocabulary with slots: gigglebitch effects,
+  kinesys attributes. each prim: `name`, `description`, `slots[]`
+  (§4.3), optional `valueGrammar` hook (§4.6), optional `aliases[]`
+  (alternate spellings, e.g. hyphen→space sugar), optional `contexts[]`
+  restricting where it may appear (§4.5).
+- **`enums`** — closed value sets referenced by slots and clauses:
+  gigglebitch blends (20), detectors (4), kinesys easings. each entry:
+  `name`, `description`, optional per-entry fields the host needs
+  (a blend's behavior binding stays host-side; the declaration carries
+  name + docs + any editor-relevant metadata). **easings single-sourced
+  here is a slice-1 acceptance item** (§10): the 5-vs-10 disagreement
+  becomes impossible because there is one list.
+- **`catalogs`** — open name sets resolved against a store at validate
+  or render time: gigglebitch palettes (16 shipped, custom palettes
+  spliced in per caller), kinesys system strategies. each catalog
+  declares: `name`, `resolution` (`shipped` | `store` | `workspace-first`
+  | `namespaced`), and whether unknown names are errors, warnings, or
+  deferred. palettes are the warning case (custom palettes resolve
+  through the store; dry-run warns); `@system/` strategies are the
+  parse-time-error case; `@handle/` is the deferred case — and the
+  declaration makes the three visibly different, which is the namespace
+  bug class designed out (§10).
+- **`keywords`** — §4.4.
+
+a kind may be marked `open: true` when user code extends it in-language
+(kinesys strategies, later poop-structures functions). open kinds declare
+the shape of a user definition; the kit derives completion/docs for
+shipped entries and merges user definitions supplied by the host parser
+through the definition graph (§6.5).
+
+### 4.3 slots
+
+a slot is one parameter of a prim. the schema starts from kinesys
+`prims.ts` `PrimDef.fields[]` (the richest shape found) merged with
+gigglebitch's param model, with ranges made structural:
+
+```json
+{
+  "name": "bands",
+  "type": "int",
+  "description": "number of scanline bands",
+  "default": 12,
+  "range": { "min": 4, "max": 20 },
+  "unit": "px",
+  "percent": false,
+  "step": 1,
+  "hint": "higher = finer bands",
+  "advanced": false,
+  "required": false
+}
+```
+
+- `type`: `int` | `float` | `enum` | `bool` | `string` | `color` |
+  `duration` | `fraction` | `custom` (with §4.6 hook). gigglebitch's
+  current four (int/float/enum/bool, 25/23/18/5 across 71 params) are
+  the floor; kinesys needs color, duration, and custom.
+- `range`: **structured** `{min, max, minExclusive?, maxExclusive?}`,
+  either bound optional. this field deletes gigglebitch's
+  `PARAM_RANGES` duplicate: the human string (`"4 to 20"`) becomes a
+  *derived* display form (§5), never the stored form. a range that
+  cannot be structured is a schema error, forcing the conversation at
+  declaration time instead of at drift time.
+- `unit`: declared per slot (`px`, `deg`, `s`, `ms`, …), replacing
+  gigglebitch's name-based `PX_PARAMS` set, where unit legality depended
+  on the param's name across all effects. unit checking errors name the
+  written form (`bands 12px` is wrong because `bands` takes no unit,
+  and the error says so).
+- `percent`: whether `%` spelling is accepted, per slot, replacing
+  `_PERCENT_ACCEPTING`. percent values range-check after conversion;
+  errors name the written form (`150%`, not `1.5`).
+- `step`: editor nudging increment in the slot's canonical unit.
+  written-form nudging (§6.4) derives per-spelling steps from this.
+- `default`: required unless `required: true`. a slot with neither is a
+  schema error — "omitted means what" must be declared, because alias
+  placeholders (§4.8) and any-order clauses both depend on it.
+- `values`: for `enum` slots, either an inline list or a reference to an
+  enums kind (§4.2). referenced is preferred; inline is for one-off sets.
+- `hint` / `advanced`: editor presentation (kinesys origin). `advanced`
+  slots are omitted from default completion and cheat-sheet summaries,
+  present in full docs.
+- `description`: required. undocumented vocabulary is how cheat sheets
+  and llm prompts rot; the schema refuses it. (gigglebitch's parser
+  currently unions registry specs with engine constructor signatures via
+  `inspect` so undocumented engine params still parse — under the kit,
+  that union becomes a build-time check that every engine param is
+  declared, not a runtime fallback.)
+
+### 4.4 keywords
+
+each keyword: `name`, `description`, `usage` (one-line example),
+`contexts[]` where legal. gigglebitch already declares 12 keywords this
+way; the kit keeps the shape. keywords drive completion, docs-at-caret,
+cheat sheet, llm prompt, and tmLanguage patterns from the same entries.
+synonym keywords (gigglebitch `blend`/`fade`) declare `synonymOf` and
+`preferred: true|false`; written-form memory (the serializer preserves
+which synonym was written) is a values-layer concern the declaration
+must not erase — the synonym relationship is data, the written choice
+is the user's.
+
+### 4.5 context legality
+
+which statements are legal where is declaration data, replacing kinesys's
+eight boolean flags (`allow_section`, `allow_use`, …) and gigglebitch's
+implicit line grammar. a **context** is a named body kind — kinesys:
+`strategy`, `playbook`, `section`, `create`, `build`, `on-target`;
+gigglebitch: `document`, `sub-body` — declaring:
+
+- `statements[]`: statement shape ids (§4.7) legal in this context.
+- `prims`: `all` | explicit list | `none`.
+- `meta[]`: context-only declarations (kinesys `layout:`/`target:` in
+  strategy, `voices`/`output` in playbook, `phrase per line` in section).
+- `nesting`: which contexts may appear inside this one.
+
+wrong-context statements are explicit, teaching errors ("`voices` is
+playbook-only; this is a strategy body"), never silent drops — kinesys
+fixed that bug class in v0.2 by hand; the kit makes it structural.
+editor services use the same data: completion inside a context offers
+only what that context allows (§6.2).
+
+### 4.6 custom value-grammar hook
+
+some prims' values are not slot-shaped: kinesys rotation
+`pivot (50%, -120%) -12deg -> 0deg`, kerning `pair "av"`, content
+`replace … with … [morph chars]`; gigglebitch `palette <name> mode
+<mode>` contextual sub-syntax after an enum value. a prim may declare
+`valueGrammar: "<hook-id>"`, naming a host-supplied parser for its value
+span. the hook interface (both languages, same contract):
+
+- input: token stream for the value span, declaration entry for the prim,
+  context.
+- output: parsed value (host-shaped), consumed span, diagnostics in the
+  kit model (§6.6), and — required, not optional — **completion
+  continuations** for partial input (§6.2) and **docs spans** mapping
+  sub-spans to documentation. a hook that cannot complete or document
+  its own syntax degrades the ide to a hole; the interface makes that a
+  visible omission, not a silent one.
+- hooks are registered by id in host code; the declaration references,
+  never contains, code. declaration-as-data survives because the hook is
+  named, versioned with the language, and covered by fixtures (§8).
+
+decision (§11): hooks are the escape hatch, and escape hatches get
+counted. the registry endpoint and cheat sheet derivation report how
+many prims use hooks; if a language's hook count approaches its prim
+count, the slot schema is wrong for that language and that is a spec
+conversation, not more hooks.
+
+### 4.7 statement shapes
+
+a statement shape declares a surface form: how a line/block is spelled,
+what it binds, what may trail it. slice 1 shapes needed by the audited
+languages:
+
+- `keyword-led`: `layer scanline bands 12 …` — leading keyword, prim
+  name, `name value` slot pairs, optional trailing clause.
+- `paren`: `blur(radius: 8) normal 50%` — name, parenthesized
+  `name: value` pairs, may span physical lines, layer keyword optional.
+- `bare-value`: `mirror vertical` — single-slot prim filled positionally.
+- `reference`: `use grain`, bare `grain`, `use preset vhs_ghost`,
+  kinesys `use "@system/line fade" as "slam-1" on word[3]` — name
+  resolution per §4.8, optional alias/target/version metadata.
+  **zero-argument reference is this shape with no slots, first-class.**
+- `definition`: `layer grain as dither …`, `alias softblur …`,
+  `sub celshade(edge: 0.3) { … }`, kinesys `prim "drop" = …`,
+  `group hook = …` — binds a name in the definition graph (§6.5).
+- `block`: `on <target> { … }`, `section … { … }`, `create`/`build`
+  nested bodies — a header plus a context (§4.5) for the body.
+- `clause-list`: kinesys prim lines' any-order comma clauses (duration,
+  easing, hold, stagger, target, offset) — declared clause set with
+  per-clause value types and defaults.
+- `link`: `when <target|name> <lands|starts|ends> then <action>`,
+  condition triggers — declared trigger/action vocabularies.
+- `trailing-clause`: gigglebitch `blend|fade <blend> [<opacity>]` —
+  declared as an attachable suffix with synonym handling (§4.4).
+
+each shape declares: `id`, `spelling` (a small structured description —
+leading keyword or name position, slot-pair syntax, separators — not a
+grammar string in slice 1), `binds` (definition kind or none),
+`contexts[]`, `trailing[]` attachable clauses, and `docs` (description +
+example, feeding cheat sheet and llm prompt). dual spellings (kinesys
+colon form vs target-first) are two shapes producing the same model;
+the declaration says so explicitly (`sameModelAs`), so completion and
+docs cover both and fixtures pin both.
+
+### 4.8 definitions and reuse
+
+```json
+{
+  "definitions": {
+    "order": "define-before-use",
+    "namespace": "single",
+    "shadowPrims": "warn",
+    "maxDepth": 3,
+    "maxExpanded": 20
+  },
+  "reuse": {
+    "policy": "flat-copy",
+    "args": "declared-signature",
+    "externalResolver": true
+  }
+}
+```
+
+- `definitions.order`: `define-before-use` (gigglebitch) |
+  `forward-refs` (kinesys). drives diagnostics and rename safety.
+- `definitions.namespace`: `single` (one namespace per file, gigglebitch)
+  | `scoped` (per-body with outer visibility, kinesys) |
+  `namespaced` (`@system/`, `@handle/`, workspace-first resolution).
+  combinations are declared as a list when a language has more than one
+  (kinesys: scoped + namespaced).
+- `shadowPrims`: `warn` | `error` | `forbid`. gigglebitch: warn, file
+  wins. the warning travels the warnings channel (§6.6), never silently.
+- caps: `maxDepth` (preset inlining / sub nesting), `maxExpanded`
+  (gigglebitch 20 layers after expansion). policy values, declared, so
+  hostile-input bounds are visible in the declaration, not buried in
+  parser constants.
+- `reuse.policy`: `flat-copy` (expansion baked at parse time) |
+  `deferred-reference` (by-name, resolved later, versions float/pin).
+  slice 1 declares the policy; the resolution engine is a later layer
+  (§3.2). what slice 1 must do now: editor services and diagnostics
+  behave correctly under either (rename under flat-copy rewrites uses;
+  under deferred-reference it must also consider external referrers, and
+  says so).
+- `reuse.args`: `none` (kinesys) | `placeholder` (gigglebitch alias `?`,
+  omit-rather-than-error) | `declared-signature` (gigglebitch subs,
+  args validated against every destination slot). a language may declare
+  several, per definition kind.
+- `externalResolver`: whether references may resolve outside the file
+  (preset resolver callback, workspace strategies). the resolver itself
+  is a host hook; the declaration states that it exists and what
+  resolution order applies (`workspace-first`, `system-first`, …), so
+  the namespace bug class — resolution behavior scattered across three
+  call sites — has one declared home.
+
+### 4.9 schema versioning
+
+- `bacchus` integer, bumped on breaking schema change. additive fields
+  do not bump; generators must ignore-or-error per §4.1's unknown-field
+  rule within a version, so additive changes ship as schema minor
+  releases with the field documented here first.
+- every generated artifact is stamped: schema version, language name +
+  version, declaration content hash, generator version. a stale artifact
+  is detectable by hash mismatch in ci, which is the mechanical form of
+  "the copies cannot drift."
+- migrations: when the schema bumps, bacchus-nauer ships a migrator for
+  declarations (they are data; migrating data is the easy kind). host
+  code hooks (§4.6) version with the language, not the schema.
+
+## 5. derivation: one declaration, every artifact
+
+each row: what is derived, its format, and where it lands in the two
+built languages. generated files are checked into the consuming repo,
+stamped (§4.9), and regenerated by one command; a hand edit is overwritten
+and flagged by hash mismatch, never merged.
+
+| derived artifact | format | gigglebitch landing | kinesys landing |
+|---|---|---|---|
+| python validation tables | generated `.py` module: slot specs, structured ranges, units, percent flags, enum sets, context legality | replaces `PARAM_RANGES`/`_PERCENT_ACCEPTING` in `dsl.py`; registry union-via-`inspect` becomes a build check | replaces parser module constants + service `PRIMS` table |
+| ts validation + completion model | generated `.ts` module: same tables, typed | replaces hand lists in the ide page parser | replaces `PRIM_NAMES`/`EASING_NAMES`/… in `dsl.ts`, `PRIMS` in `prims.ts` |
+| registry endpoint payload | json, declaration projected for clients (custom catalog entries spliced per caller) | `GET /builder/primitives` | `GET /prims`, `GET /strategies` metadata |
+| cheat sheet | markdown, generated | `DSL-CHEAT-SHEET.md` — actually generated this time; the docstring becomes true | new; replaces hand grammar summaries |
+| llm prompt + help tool data | text blocks + lookup tables | `registry_prompt_text`, `tool_dsl_help` in `builder.py` | builder prompt grammar section in `pipeline/builder.py` |
+| vscode grammar | tmLanguage json | `gigglebitch-vscode` grammar | kinesys `.vsix` grammar (currently behind: no background/voices/output patterns) |
+| vscode snippets | snippets json | extension snippets | extension snippets (8, hand-maintained today) |
+| copilot instructions | markdown | `.github/copilot-instructions.md` where present | 67-line hand summary, generated instead |
+| docs-at-caret data | part of ts model: span→doc mapping tables | ide docs strip | playground docs |
+| conformance fixture expectations | §8 | both implementations run the corpus | both implementations run the corpus |
+
+rules:
+
+- **derivation is total or loud.** if a declaration entry cannot produce
+  an artifact row (a prim with no description, a slot with no default),
+  generation fails naming the entry. partial generation is how the
+  static cheat sheet happened.
+- **display forms are derived, never stored.** range strings
+  (`"4 to 20"`), usage lines, and cheat-sheet tables render from
+  structured fields. the declaration contains no prose that duplicates
+  a structured fact; `description`/`hint` are prose about meaning, not
+  restatements of numbers.
+- **generators are specified by output contract**, so a future rust/go
+  target is a new generator against §4 + fixtures, not a port of the ts
+  reference (§3.4).
+- the ts reference implementation (§6) consumes the generated ts model;
+  it does not parse the declaration json at runtime in the browser
+  (decision, §11: generated tables keep the ide bundle static and the
+  hash stamp meaningful). the registry endpoint serves the projection
+  for clients that need live data (custom palettes, workspace
+  strategies).
+
+## 6. editor services
+
+typescript reference implementation, consumed by both ides. services are
+pure functions over (declaration model, document text, caret/selection,
+host-supplied definition graph). no dom, no framework, no fetch: the ide
+owns rendering and transport; the kit owns analysis. that boundary is
+what makes the services testable by fixtures (§8) and reusable by a
+future non-browser editor.
+
+### 6.1 tolerant scan contract
+
+the foundation: a scanner that **never throws**, on any input, including
+empty, hostile, and half-typed text. it produces logical lines/blocks,
+tokens with 1-based line/col spans, comment handling per declaration,
+multi-line joining where statement shapes require it (gigglebitch paren
+form), and a best-effort structural sketch (contexts entered, shapes
+matched, spans claimed by value-grammar hooks). unmatched or malformed
+regions are marked as such with spans, not dropped — quarantine (§3.4)
+starts here: a broken chunk is a located region, the rest of the
+document still analyzes. kinesys's ts tolerant scanner and gigglebitch's
+per-line tolerance are the existence proofs; the kit contract is their
+union.
+
+### 6.2 slot analysis at caret — valid continuations
+
+given text + caret, return the set of **valid continuations**: what may
+legally come next, as structured entries, not strings:
+
+```ts
+type Continuation = {
+  kind: "keyword" | "prim" | "slot" | "enum-value" | "definition-ref"
+      | "clause" | "literal" | "shape";
+  name: string;
+  insertText: string;          // composite insert, e.g. "bands 12"
+  selectSpan?: [number, number]; // part to select after insert (the value)
+  docs: string;                // one-line, from declaration
+  advanced?: boolean;
+};
+```
+
+- only tokens valid at the caret: context legality (§4.5), slots not yet
+  present on the statement, enum values for the slot being filled,
+  definition names in scope, clause keywords not yet used. gigglebitch's
+  `slotItems` (~310 lines) and kinesys's slot popup are the models;
+  both reimplement this against hand lists today.
+- composite inserts carry the slot default with the value pre-selected,
+  so accepting a completion leaves the user typing the number, not
+  hunting for it.
+- `advanced` continuations are returned flagged, filtered by the ide,
+  not withheld by the kit.
+- the structured form is the poop-structures seam: an input layer
+  renders continuations as large tap targets; a keyboard ide renders
+  them as a popup. same query, two renderers (§3.4).
+- value-grammar hooks contribute continuations inside their spans
+  (§4.6); outside hook spans, the kit's analysis is authoritative.
+
+### 6.3 docs-at-caret
+
+given text + caret, return documentation for the token/span under the
+caret: prim description, slot description + range/unit/default rendered
+from structured fields, keyword usage, enum entry docs, definition
+summary (where defined, its signature), catalog entry docs. sourced
+entirely from the declaration model + definition graph; the ide renders
+it as gigglebitch's docs strip or anything else. unknown token under
+caret returns the diagnostic for it (§6.6), not empty docs — the strip
+should teach, especially when the text is wrong.
+
+### 6.4 number spans and written-form nudging
+
+- `numberSpanAt(text, caret)`: locate the numeric literal under/near the
+  caret, parse its written form (`50%`, `0.35`, `1/8`, `12px`, `-12deg`,
+  `0.35s`, range endpoints `40%..80%`), return span, written form,
+  resolved value, and the slot it belongs to when known.
+- `nudge(span, direction, coarse)`: step by the written form — percent
+  steps a point, fraction steps its denominator unit, decimal steps its
+  last place, unit values step the slot's declared `step` — coarse
+  (shift) ×10, clamped to the slot's structured range. returns
+  replacement text in the same written form. `50%` nudged is `51%`,
+  never `0.51`. gigglebitch `stepNumText` and kinesys ts number stepping
+  already agree on this behavior; the kit specifies it once and
+  fixtures pin it.
+- written form is data through the whole pipeline (§7.3). nudging is
+  where users feel it; the serializer is where it is proven.
+
+### 6.5 definition graph: rename, find-uses, go-to-definition
+
+the host parser supplies definitions and references as data; the kit
+provides the graph operations both ides need:
+
+```ts
+type Definition = {
+  name: string; kind: string; span: Span; scope: string;
+  signature?: Slot[]; bodySpan?: Span;
+};
+type Reference = { name: string; span: Span; resolvesTo?: string };
+```
+
+- `goToDefinition`, `findUses`, `rename` (returns the edit set; the ide
+  applies it). rename covers definition, all uses, and — gigglebitch
+  already proves this is needed — sub/alias argument names at definition
+  and use sites.
+- behavior under declaration policy: define-before-use languages get
+  rename safety for free; forward-ref languages get the same operations
+  with scope-aware resolution; deferred-reference reuse (§4.8) makes
+  rename warn that external referrers may exist. shadowing (§4.8) is
+  represented in the graph, so find-uses on a shadowed prim name finds
+  the file definition's uses, not the prim's.
+- duplicate definitions and unknown references are diagnostics (§6.6),
+  produced from the graph, with both spans attached.
+
+### 6.6 diagnostics model
+
+one model for parse, validation, and editor analysis, both languages:
+
+```ts
+type Diagnostic = {
+  severity: "error" | "warning";
+  message: string;
+  span: { line: number; col: number; endLine?: number; endCol?: number };
+  suggestion?: string;        // did-you-mean target
+  validSet?: string[];        // enumerated legal values, when finite
+  relatedSpans?: Span[];      // e.g. first definition of a duplicate
+  code: string;               // stable machine code, e.g. "unknown-prim"
+};
+```
+
+- **positioned, collect-all.** analysis returns every diagnostic it can
+  find, not the first. gigglebitch's per-line tolerance is the contract;
+  kinesys python's fail-fast adapts at its boundary until its parser
+  catches up (migration, §10 — the validate endpoint shape already
+  carries a list).
+- **did-you-mean** over the relevant vocabulary (prims, slots, enum
+  values, keywords, in-scope definitions), edit-distance based with a
+  declared threshold; gigglebitch `difflib` cutoff 0.6 and kinesys ts
+  damerau-levenshtein are close enough that fixtures, not taste, settle
+  the exact algorithm (§8).
+- **teaching messages**: name the parameter and the written value,
+  enumerate the valid set when finite, show an example where kinesys
+  already does (`a fixed duration needs a value, e.g. '0.35s fixed'`).
+  messages are generated from declaration data where possible, so a new
+  prim gets good errors by being declared well.
+- **warnings channel** separate from errors: shadowing, dry-run catalog
+  warnings, deferred-resolution notices. warnings never block validity;
+  they are never silently dropped either.
+- **instructional migration errors**: renamed/removed vocabulary
+  declares its successor in the declaration (`renamedFrom`,
+  `removedIn` + `useInstead`), producing errors like gigglebitch's
+  `'block' is now 'sub' — rename…`, with the body consumed so one
+  migration does not cascade into twenty errors.
+- **stable codes** so ides, fixtures, and llm repair loops can match on
+  `code` instead of message text. message text may improve freely;
+  codes are api.
+- formatted form is `dsl:line:col: message` (gigglebitch) /
+  `file:line:col: message` (kinesys) — one formatter, host supplies the
+  prefix. never a traceback, never a bare exception string.
+
+## 7. validate contract and serializer contract
+
+### 7.1 validate endpoint
+
+both languages already converged on this shape by hand; the kit makes it
+the contract:
+
+```json
+{
+  "valid": true,
+  "layers": 3,
+  "errors": [ { "code": "unknown-prim", "message": "…",
+                "line": 4, "col": 7, "suggestion": "scanline" } ],
+  "warnings": [ ],
+  "normalized": "layer scanline bands 12 fade screen 80%\n"
+}
+```
+
+- **always 200** for well-formed requests, valid or not. invalid dsl is
+  data, not a transport error. (auth/rate-limit/malformed-json remain
+  transport errors; the contract covers dsl validity only.)
+- `errors`/`warnings` are diagnostic objects (§6.6), collect-all. the
+  current kinesys single-string error list migrates to this; gigglebitch
+  already returns structured errors.
+- `layers` is the host's unit count (layers, moves, sections) — named
+  per language in the declaration (`validate.unit`), shape unchanged.
+- `normalized` is the serializer output (§7.3) when parseable, else
+  null. clients diff normalized against input to show what the parser
+  understood; that only works because the serializer never rewrites
+  spelling.
+- request carries the dsl text plus host context (catalog splices,
+  workspace definitions, resolver inputs). response carries declaration
+  stamp (language version + hash, §4.9) so a client can tell which
+  vocabulary validated it.
+
+### 7.2 dry-run hook
+
+validation depth is declared per language: `validate.dryRun: "render" |
+"resolve" | "none"`, with a host hook behind it. gigglebitch: render at
+128×128, because parseable ≠ renderable. kinesys: resolve-only (compile
++ resolution check, no render — timings/assets are render-time inputs).
+a future language: whatever its host can cheaply execute. dry-run
+failures are diagnostics with spans where attributable, warnings where
+not (palette substitution). the hook is the thin end of the
+host/runtime contract seam (§3.2): host execution behind a declared
+interface, kit-owned reporting.
+
+### 7.3 serializer contract: never rewrite spelling
+
+- every value carries raw written form + resolved value
+  (gigglebitch `ParamValue{raw, value}`, kinesys ts
+  `Rational {num, den, as}`); the serializer emits raw. `50%` stays
+  `50%`, `1/2` stays `1/2`, `fade` vs `blend` preserved, optional
+  keyword presence preserved, bare-value form preserved, paren inner
+  text verbatim including newlines.
+- definitions re-emit verbatim from raw spans; statements reconstruct
+  from model + raw values. there is no canonicalizing formatter, by
+  design: text view ⇄ graphical view losslessness is worth more than
+  uniform style. a formatter may arrive later as an explicit,
+  opt-in rewrite; it is not the serializer.
+- ir evolution is additive with omit-when-unset keys (kinesys
+  discipline): old files compile byte-identical across kit versions.
+  fixtures pin this (§8).
+- round-trip is a fixture property, not a hope: parse → serialize →
+  parse is identity on model and on text for every fixture input that
+  is valid.
+
+## 8. conformance fixtures
+
+the contract that stops drift one level up. a fixture corpus, owned by
+bacchus-nauer, consumed by every implementation (python tables + host
+parser, ts reference, future targets).
+
+### 8.1 format
+
+one json file per language per area, cases as data:
+
+```json
+{
+  "language": "gigglebitch",
+  "declarationHash": "…",
+  "cases": [
+    {
+      "id": "unknown-effect-suggests",
+      "input": "layer scanlien bands 12",
+      "expect": {
+        "valid": false,
+        "diagnostics": [
+          { "code": "unknown-prim", "line": 1, "col": 7,
+            "suggestion": "scanline" }
+        ]
+      }
+    },
+    {
+      "id": "caret-after-effect-offers-slots",
+      "input": "layer scanline ",
+      "caret": 15,
+      "expect": { "continuationsInclude": ["bands", "fade"],
+                  "continuationsExclude": ["palette"] }
+    }
+  ]
+}
+```
+
+case kinds: `validate` (validity + diagnostics by code/span/suggestion),
+`continuations` (include/exclude sets at a caret — sets, not exact
+ordering, so ranking may improve without fixture churn), `docs`
+(span → doc key), `nudge` (input span + direction → replacement text),
+`roundTrip` (input → normalized text), `rename` (input + target + new
+name → edit set), `namespace` (resolution outcomes, §10).
+
+### 8.2 who runs them, what passing means
+
+- bacchus-nauer's own ci runs the ts reference against the full corpus.
+- each consuming repo runs the corpus subset for its language against
+  its python implementation and its ide build, in its own ci. a fixture
+  failure in a consumer is a consumer bug or a spec change — never a
+  fixture to quietly edit. fixture changes land in bacchus-nauer with a
+  spec amendment note (§11) and propagate by version bump.
+- diagnostics match on `code`, span, and suggestion; message text is
+  matched loosely (substring) or not at all. codes are api (§6.6);
+  prose is free to improve.
+- the corpus starts from the audited languages' existing test suites:
+  gigglebitch `test_dsl_v2.py` / `test-frontend-dsl.mjs`, kinesys
+  `tests/test_dsl.py` (127 tests). cases that pin vocabulary behavior
+  migrate; cases that pin engine semantics stay home. migration of
+  cases is part of slice 1 acceptance (§10), because a corpus written
+  from imagination instead of from the existing suites would pin the
+  wrong things.
+
+## 9. slice 1 scope, non-goals, build order
+
+**in scope:** declaration schema + validator; generators (§5 table);
+ts editor services (§6); diagnostics model; validate contract shape;
+fixture corpus + runners; migration of gigglebitch registry and kinesys
+prims (§10).
+
+**explicit non-goals for slice 1:**
+
+- no parser, no grammar notation, no bnf input. host parsers keep
+  parsing; they consume generated tables.
+- no changes to either language's surface syntax. if migration requires
+  a surface change, that is a finding to report, not a change to sneak.
+- no definition/reuse engine, no resolution engine. policy is declared
+  (§4.8); engines are later layers.
+- no expression/control-flow core, no incremental parser, no runtime
+  contract. seams only (§3.2).
+- no poop-structures declaration. its built-in layer will be declarable
+  when its surface exists; declaring it now would pre-decide syntax
+  (§3.4).
+- no new ide ui. services plug into the existing ides; rendering stays
+  theirs.
+- no lsp server. vscode gets generated grammar + snippets (§5); an lsp
+  wrapping §6 services is a later, obvious consumer, not slice 1.
+
+**build order** (each step independently useful, each lands with
+fixtures):
+
+1. schema + declaration validator + gigglebitch declaration migrated
+   from `primitives.json` (structured ranges throughout).
+2. python + ts table generators; gigglebitch parser and ide consume
+   generated tables; `PARAM_RANGES`/`_PERCENT_ACCEPTING` deleted.
+3. cheat-sheet + llm-prompt + registry-payload generators; static cheat
+   sheet replaced by generated, docstring made true.
+4. ts editor services against the generated model; gigglebitch ide
+   slot analysis/docs/nudging swapped to kit services behind fixtures.
+5. kinesys declaration (prims from `prims.ts` shape, easings
+   single-sourced, contexts declared); generators land in python
+   package, service, and playground; six vocabulary copies collapse to
+   generated artifacts.
+6. vscode grammar/snippet generation for both; copilot instructions
+   generated.
+7. fixture corpus consolidated from both suites; both repos' ci runs
+   it; cross-check tests between hand copies deleted, replaced by
+   generation + hash stamps.
+
+## 10. migration proof: what "done" means for slice 1
+
+slice 1 is accepted when all of the following are verified, not
+asserted, **without changing either language's surface**:
+
+**gigglebitch:**
+
+- registry declared once in bacchus-nauer schema; core and api copies
+  replaced by generated artifacts with hash stamps.
+- `PARAM_RANGES` and `_PERCENT_ACCEPTING` deleted from `dsl.py`; ranges,
+  units, percent flags come from generated tables. the cross-check test
+  that policed the duplicate is deleted because the duplicate is gone.
+- cheat sheet actually generated; regenerating produces the committed
+  file byte-identical; the server docstring claim becomes true.
+- ide slot analysis, docs-at-caret, and nudging run on kit editor
+  services; existing ide tests pass against them.
+- validate endpoint shape unchanged for clients; diagnostics carry
+  stable codes.
+
+**kinesys:**
+
+- prims declared once (from the `prims.ts` shape); parser constants,
+  service `PRIMS`, `dsl.ts` name lists, and `prims.ts` tables replaced
+  by generated artifacts.
+- **easings single-sourced**: one list in the declaration; python and
+  ts both derive; the 5-vs-10 disagreement is gone and fixture-pinned.
+- **namespace bug class covered**: fixtures pin `@system/` parse-time
+  validation, `@handle/` deferred behavior, workspace-shadows-system,
+  and specifically `use "@oz/the slam"` producing the declared outcome
+  instead of silent unqualified resolution. whether the three call
+  sites are fixed by generated resolution tables or by hand against the
+  fixtures, the fixtures are the proof.
+- context legality declared (§4.5); the eight boolean flags derive from
+  or are replaced by generated context tables.
+- vscode grammar generated, covering current keywords
+  (background/voices/output included).
+
+**both:**
+
+- fixture corpus (§8) runs in both repos' ci against python and ts
+  implementations; round-trip identity holds on all valid fixtures.
+- no surface syntax change: every existing example/preset/strategy file
+  parses and validates identically before and after migration, proven
+  by running the existing suites, not by inspection.
+- hook count (§4.6) reported for both languages; if either language
+  needed hooks for a large fraction of its prims, that is reported as a
+  schema finding, not buried.
+
+## 11. decisions log and open questions
+
+### 11.1 decisions
+
+each decision names whose call it was. oz's calls bind; tacitus's calls
+are encoded so building can proceed and are cheap to overrule before
+slice 1 step 2 (§9) makes them load-bearing.
+
+- **name: bacchus-nauer.** oz's typo, kept as infrastructure. oz can
+  rename; nothing depends on it. *(oz, by typo; tacitus, by keeping it)*
+- **slice 1 = registry + editor services.** not a parser, not a grammar
+  notation. *(oz, 2026-12-15 tap)*
+- **declaration-as-data.** the vocabulary declaration is a typed,
+  schema-validated json document both python and ts consume; generated
+  tables for canonical parsers; typescript reference implementation of
+  editor services; shared conformance fixtures as the anti-drift
+  contract. rationale: both languages forked python-canonical + js-ide;
+  a kit written in one and copied to the other re-creates the fork one
+  level up. implementations replaceable, declaration + fixtures are the
+  contract. *(tacitus's call, oz can overrule)*
+- **generated tables, not runtime declaration parsing in the browser.**
+  the ide consumes generated ts; the registry endpoint serves live
+  projections. *(tacitus)*
+- **json declaration format.** both existing registries and both
+  consumer languages already speak it. a typed authoring layer may
+  generate the document later. *(tacitus)*
+- **structured ranges, derived display strings.** the stored form is
+  data; `"4 to 20"` is rendered, never authored. *(tacitus, from audit
+  evidence)*
+- **collect-all tolerant diagnostics as the kit contract**, even though
+  kinesys python is fail-fast today; the endpoint shape already carries
+  a list, and editor services require tolerance anyway. *(tacitus)*
+- **written-form preservation is a contract**, full form, even though
+  kinesys python implements half today. *(tacitus, from gigglebitch's
+  designed invariant)*
+- **value-grammar hooks are counted and reported** (§4.6); hook sprawl
+  is a schema finding. *(tacitus)*
+- **no surface changes during migration** (§10). findings get reported,
+  not snuck. *(tacitus)*
+- **spec before implementation; repo + discord registration at spec
+  time**, per standing rules (every project a repo from the start, new
+  public repo evaluated for the discord git feed same session).
+  *(oz, standing rules 2026-12-10 and 2026-12-15)*
+
+### 11.2 open questions
+
+- **declaration-as-data vs a ts-first kit with generated python** — the
+  §11.1 decision is tacitus's; if oz wants the kit itself to be a
+  typescript library that emits python, say so before build step 2.
+  *(oz's call)*
+- **where declarations live**: in bacchus-nauer (one repo, both
+  languages' declarations) or in each language's repo (kit ships schema
+  + generators + fixtures only)? spec lean: language repos own their
+  declarations, bacchus-nauer owns schema/generators/services/fixtures
+  and the fixture corpus references declarations by hash. fixtures
+  living apart from declarations is the friction; unresolved.
+  *(oz's call, tacitus lean recorded)*
+- **package distribution**: how consumers get generators/services —
+  vendored generated artifacts only, npm package, git submodule, or
+  copy-with-hash-stamp? slice 1 can start with generated artifacts
+  checked in and generators run from a sibling checkout; that will not
+  survive a third consumer. *(tacitus to propose during build step 1,
+  oz to rule)*
+- **did-you-mean algorithm**: difflib-style vs damerau-levenshtein,
+  threshold value. fixtures settle it; someone has to write the first
+  fixtures from both suites and see where they disagree. *(tacitus,
+  during build)*
+- **kinesys python serializer + written-form completion**: required by
+  §7.3 contract, currently ts-only. is that slice-1 migration work or a
+  declared deviation with a fixture-marked gap? spec lean: declared
+  deviation, gap visible in fixtures, closed when the definitions/
+  values layer lands. *(oz's call)*
+- **llm prompt derivation depth**: generated prompt text from
+  declaration is in §5; whether the builder chat's repair loop should
+  consume diagnostics codes (§6.6) directly is a builder-design
+  question this spec does not decide. *(later, with builder work)*
+- **poop-structures seams**: §3.2/§3.4 name them; nothing here should be
+  read as designing its syntax, its input layer, or its runtime. the
+  what-arrives-first question remains oz's to answer in its own time,
+  and layer 5 design waits for it. *(oz's call, explicitly not rushed
+  by this spec)*

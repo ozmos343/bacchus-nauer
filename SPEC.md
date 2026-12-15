@@ -43,10 +43,37 @@ it is also not:
   slice 1 must be buildable and useful without touching that question,
   and must not silently answer it (§3.4).
 
-the one-sentence version: **one declaration of the vocabulary, as data,
-from which parser validation, editor services, docs, cheat sheet, llm
-prompt, and editor grammars are all derived — with a conformance-fixture
-corpus as the contract that keeps every implementation honest.**
+the central thesis, in oz's framing (2026-12-15): **the language
+definition is the only authored artifact.** a central generator — the go
+core — produces all the tooling and all the structure around it:
+browser-side editor tools included (generated js/ts, not hand-written
+ide services per language), parsers/validators/serializers, python and
+js drivers, docs, cheat sheet, llm prompt, vscode grammar and snippets,
+validate-endpoint scaffolding, fixture scaffolding. human work
+concentrates on defining the language, plus the explicit semantics
+hooks (§4.6, §5) where behavior genuinely cannot be generated. "we have
+a central thing that can generate all the tooling and all the structure
+needed for the language and we can just focus on defining the language."
+
+two corollaries bind the whole design:
+
+- **semantics is the seam that cannot be generated.** effect
+  constructors, renderer behavior, kinesys stretch-to-sung-window,
+  gigglebitch sub snapshot semantics — these are hand-written, and the
+  definition format must make those hooks explicit, typed, and few.
+  everything else is generated. if a language finds itself hand-writing
+  *tooling* around the generator, that is a generator bug or gap to
+  record and fix in the kit, not normal workflow.
+- **generated artifacts are checked in** (§5): each consuming repo
+  carries the generated code with a generated-by header and definition
+  hash, a drift check (regenerate, diff must be empty) runs in tests,
+  and consumers never need the go toolchain to build or run. drift
+  becomes a failing test instead of a silent fork. regeneration is one
+  command from the definition.
+
+the one-sentence version: **define the language once, as data; the go
+generator produces everything else; a conformance-fixture corpus is the
+contract that keeps every generated artifact and driver honest.**
 
 ## 2. audit evidence
 
@@ -604,6 +631,20 @@ and flagged by hash mismatch, never merged.
 
 rules:
 
+- **generated code is checked in, with a drift check.** every generated
+  artifact lands in the consuming repo carrying a generated-by header
+  (generator version, schema version, definition hash, §4.9), and the
+  consumer's test suite includes a drift check: regenerate from the
+  definition, diff must be empty. consumers never need the go toolchain
+  to build, run, or deploy — only to regenerate, which is one command
+  from the definition. this is the mechanical opposite of the audit's
+  finding: copies that drift silently become tests that fail loudly.
+  *(tacitus's recommendation, encoded; oz can overrule)*
+- **hand-written code around the generator is a finding.** the only
+  hand-written parts in a consuming repo are semantics hooks (§4.6) and
+  the host engine. hand-written tooling — a bespoke completion list, a
+  hand-maintained cheat sheet, a copied registry — means the generator
+  has a gap; record it as a kit issue, fix the generator, regenerate.
 - **derivation is total or loud.** if a declaration entry cannot produce
   an artifact row (a prim with no description, a slot with no default),
   generation fails naming the entry. partial generation is how the
@@ -823,14 +864,18 @@ enhancement with local fallback, which is the right shape for
 validation and the wrong shape for typing. a daemon remains the right
 home for validate/dry-run (§7), where it already lives.
 
-**recommendation (tacitus's, under oz's go ruling): (b) for slice 1.**
-the js driver is not a fork of the kit; it is a generated-tables
-consumer with a generic runtime, held honest by fixtures against the go
-reference. wasm (a) stays a later option with a concrete trigger: if
-fixtures start catching driver drift regularly, or the js runtime grows
-per-language branches (§5), the second implementation has stopped paying
-for itself and wasm's bundle cost becomes the cheaper option. that
-decision gets made from fixture evidence, not taste.
+**recommendation (tacitus's, under oz's go ruling and thesis): generated
+editor tools are the default.** this is option (b) stated in the thesis's
+terms: the go generator produces the browser-side tooling from the
+definition — generated js/ts tables and editor model per language, over
+one small generic js runtime that belongs to the kit, not to any
+language. no language hand-writes ide services; that was the fork. the
+generic runtime is held honest by fixtures against the go reference.
+wasm (a) is only for if generated js proves insufficient, with a concrete
+trigger: if fixtures start catching driver drift regularly, or the js
+runtime grows per-language branches (§5), the generated approach has
+stopped paying for itself and wasm's bundle cost becomes the cheaper
+option. that decision gets made from fixture evidence, not taste.
 
 ## 7. validate contract and serializer contract
 
@@ -1101,8 +1146,20 @@ slice 1 step 2 (§9) makes them load-bearing.
 - **generated tables, not runtime declaration parsing in the browser.**
   the ide consumes the generated js driver; the registry endpoint
   serves live projections. *(tacitus)*
-- **browser execution: js driver for slice 1, wasm as evidenced later
-  option** (§6.7). *(tacitus's recommendation under oz's go ruling)*
+- **central thesis: the definition is the only authored artifact.**
+  the go generator produces all tooling and structure — browser editor
+  tools, parsers/validators/serializers, drivers, docs, cheat sheet,
+  llm prompt, vscode grammar/snippets, validate scaffolding, fixture
+  scaffolding. semantics hooks are the explicit, typed, few hand-written
+  seam; hand-written tooling around the generator is a generator gap,
+  not workflow. *(oz's thesis, 2026-12-15 ~15:34 cst)*
+- **generated artifacts checked in + drift check in tests** (§5):
+  generated-by header + definition hash, regenerate-and-diff-empty as a
+  test, consumers never need the go toolchain to build/run, regeneration
+  is one command. *(tacitus's recommendation, encoded)*
+- **browser execution: generated editor tools by default, wasm only if
+  generated js proves insufficient** (§6.7). *(tacitus's recommendation
+  under oz's go ruling and thesis)*
 - **json declaration format.** both existing registries and both
   consumer languages already speak it. a typed authoring layer may
   generate the document later. *(tacitus)*
@@ -1135,10 +1192,11 @@ slice 1 step 2 (§9) makes them load-bearing.
 
 ### 11.2 open questions
 
-- **browser execution confirmation** — §6.7 recommends the js driver
-  for slice 1 with wasm triggered by fixture-evidenced drift. if oz
-  wants wasm from the start despite bundle cost, that changes build
-  step 4. *(oz's call, tacitus recommendation recorded)*
+- **browser execution confirmation** — §6.7 recommends generated
+  editor tools by default, wasm only if generated js proves
+  insufficient (fixture-evidenced drift). if oz wants wasm from the
+  start despite bundle cost, that changes build step 4. *(oz's call,
+  tacitus recommendation recorded)*
 - **where declarations live**: in bacchus-nauer (one repo, both
   languages' declarations) or in each language's repo (kit ships schema
   + generators + fixtures only)? spec lean: language repos own their

@@ -195,7 +195,8 @@ func CheatSheet(d *decl.Declaration) string {
 			b.WriteString("\n")
 		}
 	}
-	for kind, entries := range d.Vocabulary.Enums {
+	for _, kind := range sortedKeys(d.Vocabulary.Enums) {
+		entries := d.Vocabulary.Enums[kind]
 		b.WriteString("## " + kind + "\n\n")
 		for _, e := range entries {
 			b.WriteString("- `" + e.Name + "`")
@@ -247,7 +248,8 @@ func LLMPrompt(d *decl.Declaration) string {
 		}
 		b.WriteString("- " + p.Name + ": " + strings.Join(slots, ", ") + " — " + firstSentence(p.Description) + "\n")
 	}
-	for kind, entries := range d.Vocabulary.Enums {
+	for _, kind := range sortedKeys(d.Vocabulary.Enums) {
+		entries := d.Vocabulary.Enums[kind]
 		var names []string
 		for _, e := range entries {
 			names = append(names, e.Name)
@@ -366,4 +368,13 @@ func registryPayload(d *decl.Declaration) string {
 func copilot(d *decl.Declaration) string {
 	return "<!-- " + d.Stamp() + " -->\n# " + d.Language.Name +
 		" dsl — generated instructions\n\n" + LLMPrompt(d)
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	var out []string
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }

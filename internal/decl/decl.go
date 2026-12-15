@@ -18,16 +18,16 @@ const SchemaVersion = 1
 const GeneratorVersion = "0.1.0"
 
 type Declaration struct {
-	Bacchus         int               `json:"bacchus"`
-	Language        Language          `json:"language"`
-	Vocabulary      Vocabulary        `json:"vocabulary"`
-	Keywords        []Keyword         `json:"keywords,omitempty"`
+	Bacchus         int                `json:"bacchus"`
+	Language        Language           `json:"language"`
+	Vocabulary      Vocabulary         `json:"vocabulary"`
+	Keywords        []Keyword          `json:"keywords,omitempty"`
 	Contexts        map[string]Context `json:"contexts,omitempty"`
-	StatementShapes []Shape           `json:"statementShapes,omitempty"`
-	Definitions     Definitions       `json:"definitions"`
-	Reuse           Reuse             `json:"reuse"`
-	Validate        Validate          `json:"validate"`
-	Docs            Docs              `json:"docs,omitempty"`
+	StatementShapes []Shape            `json:"statementShapes,omitempty"`
+	Definitions     Definitions        `json:"definitions"`
+	Reuse           Reuse              `json:"reuse"`
+	Validate        Validate           `json:"validate"`
+	Docs            Docs               `json:"docs,omitempty"`
 
 	Raw  []byte `json:"-"`
 	Hash string `json:"-"`
@@ -41,9 +41,9 @@ type Language struct {
 }
 
 type Vocabulary struct {
-	Prims    []Prim              `json:"prims"`
-	Enums    map[string][]Entry  `json:"enums,omitempty"`
-	Catalogs []Catalog           `json:"catalogs,omitempty"`
+	Prims    []Prim             `json:"prims"`
+	Enums    map[string][]Entry `json:"enums,omitempty"`
+	Catalogs []Catalog          `json:"catalogs,omitempty"`
 }
 
 type Prim struct {
@@ -118,10 +118,10 @@ type Shape struct {
 }
 
 type Spelling struct {
-	Leading      string `json:"leading,omitempty"` // keyword | prim | name | literal:<kw>
-	SlotPairs    string `json:"slotPairs,omitempty"` // space | paren | clause-list | none
-	Separators   string `json:"separators,omitempty"`
-	Example      string `json:"example,omitempty"`
+	Leading    string `json:"leading,omitempty"`   // keyword | prim | name | literal:<kw>
+	SlotPairs  string `json:"slotPairs,omitempty"` // space | paren | clause-list | none
+	Separators string `json:"separators,omitempty"`
+	Example    string `json:"example,omitempty"`
 }
 
 type ShapeDoc struct {

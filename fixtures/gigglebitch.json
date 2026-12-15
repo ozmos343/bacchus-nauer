@@ -1,0 +1,347 @@
+{
+  "cases": [
+    {
+      "expect": {
+        "diagnosticCodes": [],
+        "valid": true
+      },
+      "id": "valid-layer",
+      "input": "layer scanline bands 12 fade screen 80%",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "unknown-prim",
+            "col": 7,
+            "line": 1,
+            "suggestion": "scanline"
+          }
+        ],
+        "valid": false
+      },
+      "id": "unknown-effect-suggests",
+      "input": "layer scanlien bands 12",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "out-of-range",
+            "line": 1
+          }
+        ],
+        "valid": false
+      },
+      "id": "out-of-range-int",
+      "input": "layer voronoi_shatter cells 99",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "out-of-range",
+            "line": 1
+          }
+        ],
+        "valid": false
+      },
+      "id": "out-of-range-percent",
+      "input": "layer channel_shift amount 150%",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnosticCodes": [],
+        "valid": true
+      },
+      "id": "in-range-percent",
+      "input": "layer channel_shift amount 50%",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "unknown-enum-value",
+            "suggestion": "gaussian"
+          }
+        ],
+        "valid": false
+      },
+      "id": "unknown-enum-value",
+      "input": "layer blur mode gaussain radius 8",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnosticCodes": [],
+        "valid": true
+      },
+      "id": "valid-enum",
+      "input": "layer blur mode gaussian radius 8",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "duplicate-definition",
+            "line": 2
+          }
+        ],
+        "valid": false
+      },
+      "id": "duplicate-definition",
+      "input": "layer noise as dither amount 0.2\nlayer noise as dither amount 0.4",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "shadows-prim",
+            "line": 1
+          }
+        ],
+        "valid": true
+      },
+      "id": "shadow-prim-warning",
+      "input": "layer blur as scanline radius 4",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "unknown-reference",
+            "line": 1
+          }
+        ],
+        "valid": false
+      },
+      "id": "unknown-reference",
+      "input": "use nosuchthing",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnosticCodes": [],
+        "valid": true
+      },
+      "id": "defined-reference",
+      "input": "layer noise as mygrain amount 0.2\nuse mygrain",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnosticCodes": [],
+        "valid": true
+      },
+      "id": "comment-ignored",
+      "input": "# layer nosuchthing\nlayer scanline bands 12 # trailing",
+      "op": "validate"
+    },
+    {
+      "caret": 6,
+      "expect": {
+        "continuationsInclude": [
+          "scanline",
+          "blur",
+          "channel_shift"
+        ]
+      },
+      "id": "caret-after-layer-offers-prims",
+      "input": "layer ",
+      "op": "continuations"
+    },
+    {
+      "caret": 15,
+      "expect": {
+        "continuationsExclude": [
+          "palette",
+          "radius"
+        ],
+        "continuationsInclude": [
+          "bands",
+          "fade",
+          "blend"
+        ]
+      },
+      "id": "caret-after-effect-offers-slots",
+      "input": "layer scanline ",
+      "op": "continuations"
+    },
+    {
+      "caret": 26,
+      "expect": {
+        "continuationsExclude": [
+          "cell"
+        ],
+        "continuationsInclude": [
+          "dim",
+          "palette"
+        ]
+      },
+      "id": "caret-slot-present-excluded",
+      "input": "layer ghost_ascii cell 10 ",
+      "op": "continuations"
+    },
+    {
+      "caret": 16,
+      "expect": {
+        "continuationsExclude": [
+          "radius"
+        ],
+        "continuationsInclude": [
+          "gaussian",
+          "box",
+          "motion"
+        ]
+      },
+      "id": "caret-enum-slot-offers-values",
+      "input": "layer blur mode ",
+      "op": "continuations"
+    },
+    {
+      "caret": 30,
+      "expect": {
+        "continuationsExclude": [
+          "bands"
+        ],
+        "continuationsInclude": [
+          "screen",
+          "overlay",
+          "normal"
+        ]
+      },
+      "id": "caret-after-blend-offers-blends",
+      "input": "layer scanline bands 12 blend ",
+      "op": "continuations"
+    },
+    {
+      "caret": 0,
+      "expect": {
+        "continuationsInclude": [
+          "layer",
+          "use",
+          "scanline"
+        ]
+      },
+      "id": "caret-line-start",
+      "input": "",
+      "op": "continuations"
+    },
+    {
+      "caret": 8,
+      "expect": {
+        "docsContains": "bands",
+        "found": true
+      },
+      "id": "docs-prim",
+      "input": "layer scanline bands 12",
+      "op": "docs"
+    },
+    {
+      "caret": 17,
+      "expect": {
+        "docsContains": "range 1 to 100",
+        "found": true
+      },
+      "id": "docs-slot",
+      "input": "layer scanline bands 12",
+      "op": "docs"
+    },
+    {
+      "caret": 2,
+      "expect": {
+        "docsContains": "layer",
+        "found": true
+      },
+      "id": "docs-keyword",
+      "input": "layer scanline bands 12",
+      "op": "docs"
+    },
+    {
+      "caret": 28,
+      "direction": 1,
+      "expect": {
+        "found": true,
+        "replacement": "51%"
+      },
+      "id": "nudge-percent",
+      "input": "layer channel_shift amount 50%",
+      "op": "nudge"
+    },
+    {
+      "caret": 28,
+      "direction": 1,
+      "expect": {
+        "found": true,
+        "replacement": "100%"
+      },
+      "id": "nudge-percent-clamp",
+      "input": "layer channel_shift amount 100%",
+      "op": "nudge"
+    },
+    {
+      "caret": 28,
+      "direction": 1,
+      "expect": {
+        "found": true,
+        "replacement": "2/2"
+      },
+      "id": "nudge-fraction",
+      "input": "layer channel_shift amount 1/2",
+      "op": "nudge"
+    },
+    {
+      "caret": 22,
+      "direction": 1,
+      "expect": {
+        "found": true,
+        "replacement": "13"
+      },
+      "id": "nudge-int",
+      "input": "layer scanline bands 12",
+      "op": "nudge"
+    },
+    {
+      "caret": 22,
+      "coarse": true,
+      "direction": -1,
+      "expect": {
+        "found": true,
+        "replacement": "2"
+      },
+      "id": "nudge-int-coarse-down",
+      "input": "layer scanline bands 12",
+      "op": "nudge"
+    },
+    {
+      "caret": 29,
+      "direction": 1,
+      "expect": {
+        "found": true,
+        "replacement": "0.36"
+      },
+      "id": "nudge-decimal",
+      "input": "layer channel_shift amount 0.35",
+      "op": "nudge"
+    },
+    {
+      "expect": {
+        "editCount": 3
+      },
+      "id": "rename-definition-and-use",
+      "input": "layer noise as dither amount 0.2\nuse dither\nuse dither blend overlay 60%",
+      "name": "dither",
+      "newName": "grainy",
+      "op": "rename"
+    }
+  ],
+  "language": "gigglebitch"
+}

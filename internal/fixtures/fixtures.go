@@ -19,15 +19,15 @@ type Corpus struct {
 }
 
 type Case struct {
-	ID     string         `json:"id"`
-	Op     string         `json:"op"`
-	Input  string         `json:"input"`
-	Caret  int            `json:"caret,omitempty"`
-	Name   string         `json:"name,omitempty"`
-	NewName string        `json:"newName,omitempty"`
-	Direction int         `json:"direction,omitempty"`
-	Coarse bool           `json:"coarse,omitempty"`
-	Expect map[string]any `json:"expect"`
+	ID        string         `json:"id"`
+	Op        string         `json:"op"`
+	Input     string         `json:"input"`
+	Caret     int            `json:"caret,omitempty"`
+	Name      string         `json:"name,omitempty"`
+	NewName   string         `json:"newName,omitempty"`
+	Direction int            `json:"direction,omitempty"`
+	Coarse    bool           `json:"coarse,omitempty"`
+	Expect    map[string]any `json:"expect"`
 }
 
 func Load(path string) (*Corpus, error) {
@@ -155,7 +155,9 @@ func check(tc Case, got map[string]any) string {
 		return fmt.Sprintf("replacement=%v want %v", got["replacement"], v)
 	}
 	if v, ok := exp["editCount"]; ok {
-		edits, _ := got["edits"].([]any)
+		raw, _ := json.Marshal(got["edits"])
+		var edits []any
+		json.Unmarshal(raw, &edits)
 		if float64(len(edits)) != toFloat(v) {
 			return fmt.Sprintf("editCount=%d want %v", len(edits), v)
 		}

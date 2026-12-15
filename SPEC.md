@@ -1651,8 +1651,8 @@ oz commissioned "do the consolidation fixes then build slice one"
 - easings truth established from the renderer: **5** (kinetic.py
   implements five; render hard-errors otherwise). python lists already
   equaled the five and are now test-pinned; ts completion/parser shrunk
-  10→5 during slice 1. internal playground easings easeIn/snap have no
-  dsl spelling — serializer decision open (§14.4).
+  10→5 during slice 1. internal playground easings easeIn/snap had no
+  dsl spelling then; declared end to end 2026-12-15 (§14.3, gap 5).
 - vendored-copy enforcement landed: `scripts/sync-dsl.mjs` + sha256
   manifest + in-suite test (kinesys-service `2fc2cde`). canonical
   kinesys dsl remains unversioned on disk (`suno/lyric-video/dsl/`);
@@ -1688,7 +1688,7 @@ oz commissioned "do the consolidation fixes then build slice one"
   reference + python driver + js driver**. namespace bug class pinned
   (`@oz/the slam` → valid + deferred-namespace warning;
   `@system/nope` → error). bare-clause `snap` undiagnosed by reference
-  diagnostics is pinned as-is, not papered over.
+  diagnostics was pinned as-is then; snap is declared now (§14.3).
 - migration proof, gigglebitch: `PARAM_RANGES`/`_PERCENT_ACCEPTING`/
   `PX_PARAMS` hand tables deleted from `dsl.py`, generated tables
   imported; cheat sheet actually generated and guard-green; validate
@@ -1792,9 +1792,71 @@ oz commissioned "do the consolidation fixes then build slice one"
   swapped, analysis still ide machinery; kinesys ts tables derived,
   analysis still dsl.ts. driver parity is fixture-proven; the swap is
   ui-integration work needing browser verification.
-- **kinesys python serializer gap**: declared deviation per §11.2 lean
-  (oz's call, tacitus recommendation encoded): ts serializer +
-  written-form stand, python gap visible, closed with values layer.
+- **EASING_OUT easings: gap closed 2026-12-15** (same hold, no prod
+  deploys; tacitus's interpretation of oz's directive, additive and
+  reversible — the five existing spellings are untouched and existing
+  examples parse identically, suites below). ease-in-cubic (p^3, the
+  playground easeIn) and snap (1-(1-p)^6, the playground snap) are
+  declared in the easings enum (descriptions carry the formulas),
+  appended after the five so existing order is preserved. every
+  surface derives or was extended: python parser (tables), ts parser
+  `EASING_IN` (ease_in_cubic→easeIn, snap→snap), kinetic.py renderer
+  functions in both copies (kinesys-service pipeline + canonical
+  suno/lyric-video, numeric parity with prims.ts `ease()` pinned as
+  literal sample values in test_easings.py and the ts probe),
+  serializer `EASING_OUT` spellings now valid (DECISION NEEDED
+  removed; the remaining lossy direction is inbound ease-out-quad →
+  easeOut → ease-out-cubic), playground picker unchanged (already
+  listed both), vscode grammar regenerated (easing alternation
+  derives, --check green), cheat sheet/prompt/copilot/help/registry
+  regenerated ({{enums:easings}} expansion and the declaration syntax
+  prose both list seven), dsl-spec prose list updated and test-pinned,
+  server/render_plan/builder derive as before, system strategies
+  unchanged. fixtures: the snap/ease-in rejection pins flipped to
+  valid, bare-snap and docs-snap pins added, caret completions offer
+  both (kinesys corpus 32→34, all green go+python+js; serialize
+  round-trip is pinned in the language suites, since the fixture
+  corpus has no serialize op). declaration hash
+  `9edc2e1ab34105e4`, copies byte-identical, consumers restamped.
+  one pre-existing divergence surfaced, not changed: reference
+  validate (go+drivers) rejects underscore spellings
+  (`ease ease_in_cubic`) with a hyphen suggestion while both language
+  parsers accept them — true for ease_out_back before this change;
+  underscore-variants is grammar-only (§4.10).
+- **kinesys python serializer: gap closed 2026-12-15** (was a
+  declared deviation per §11.2 lean). re-examination: the thing to
+  serialize is the AST, not the staging plan — plan JSON has
+  defaults filled and layout/palette materialized, so plan→text
+  would invent source. the AST carries everything the compiler
+  emits, so `dsl/serializer.py` (canonical tree, vendored resync,
+  28 files) implements `serialize_ast`/`serialize_source` + a
+  `python -m dsl serialize` cli, additive only (compiler output
+  shape untouched). contract, test-pinned in
+  `dsl/tests/test_serializer.py` (11 tests): parse → serialize →
+  reparse is the same AST modulo line numbers, compiles to identical
+  JSON, and canonical text is a fixed point — over every example and
+  system strategy plus kitchen-sink strategy/playbook sources
+  covering palette/layout params/voices/output/all four background
+  kinds/phrase-per-line/arc build/create forms/condition links/
+  namespaces/content forms/all target kinds/stretch-fraction and
+  the `0.35s stretch` corner. precise losses, all from what the AST
+  does not carry (documented in the module, not silent): comments;
+  statement order across categories (Body stores moves/directives/
+  links/uses/groups/sections separately; canonical order meta →
+  groups → uses → moves → directives → links → sections, within-
+  category order preserved); clause order; written forms the parser
+  normalizes (fractions except the exact stretch Fraction,
+  stagger/dim %, ms, named colors, sugar, target-first, on-blocks,
+  rotate alias, wordy clauses, bare-vs-quoted names);
+  explicit-vs-default (create duration/lifetime, output fps,
+  strategy version emitted explicitly; linear/zero-hold omitted).
+  hand-built ASTs that cannot be written back (valueless prim,
+  create offset without anchor, arc clauses off-arc, named link
+  action) raise DSLError instead of dropping fields. remaining
+  deviation, unchanged: ts serializer is playground-model→text, not
+  AST→text, so the two serializers canonicalize differently (ts
+  bakes links into starts); written-form preservation (§7.3) still
+  needs the values layer in both.
 
 ### 14.4 open, needing oz
 
@@ -1802,9 +1864,5 @@ oz commissioned "do the consolidation fixes then build slice one"
   tables), gigglebitch api deploy (engine reinstall + restart), ide
   deploys + browser check that generated assets serve (vercel rewrites
   unproven from here). all canonical flips are oz's.
-- EASING_OUT: internal easeIn/snap serialization — serializer warnings
-  + nearest-valid map, drop from playground picker, or extend
-  dsl/renderer easings. currently emits spellings both parsers reject,
-  marked DECISION NEEDED in code.
 - package distribution (§11.2) still open: sibling-checkout binary +
   checked-in artifacts carried slice 1; third consumer forces it.

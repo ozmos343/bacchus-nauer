@@ -59,7 +59,7 @@ type Reference struct {
 
 var (
 	hexColorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
-	numberRe   = regexp.MustCompile(`^[+-]?(\d+\.?\d*|\.\d+)(%|px|deg|ms|s)?$`)
+	numberRe   = regexp.MustCompile(`^([+-]?(?:\d+\.?\d*|\.\d+))(%|px|deg|ms|s)?$`)
 	fractionRe = regexp.MustCompile(`^([+-]?\d+)/(\d+)$`)
 	rangeRe    = regexp.MustCompile(`^(.+?)\.\.(.+)$`)
 	identRe    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*$`)

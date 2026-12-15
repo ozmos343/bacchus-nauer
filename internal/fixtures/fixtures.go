@@ -107,6 +107,7 @@ func check(tc Case, got map[string]any) string {
 				if g["code"] == w["code"] &&
 					(w["line"] == nil || numEq(g["line"], w["line"])) &&
 					(w["col"] == nil || numEq(g["col"], w["col"])) &&
+					(w["severity"] == nil || g["severity"] == w["severity"]) &&
 					(w["suggestion"] == nil || g["suggestion"] == w["suggestion"]) {
 					found = true
 				}
@@ -153,6 +154,12 @@ func check(tc Case, got map[string]any) string {
 	}
 	if v, ok := exp["replacement"]; ok && got["replacement"] != v {
 		return fmt.Sprintf("replacement=%v want %v", got["replacement"], v)
+	}
+	if v, ok := exp["warningContains"]; ok {
+		warn, _ := got["warning"].(string)
+		if !strings.Contains(warn, fmt.Sprint(v)) {
+			return fmt.Sprintf("warning %q does not contain %q", warn, v)
+		}
 	}
 	if v, ok := exp["editCount"]; ok {
 		raw, _ := json.Marshal(got["edits"])

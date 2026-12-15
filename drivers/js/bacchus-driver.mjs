@@ -6,7 +6,7 @@
 // library: import { query } and pass generated TABLES.
 
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
-const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)(%|px|deg|ms|s)?$/;
+const NUMBER = /^([+-]?(?:\d+\.?\d*|\.\d+))(%|px|deg|ms|s)?$/;
 const FRACTION = /^([+-]?\d+)\/(\d+)$/;
 const IDENT = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 const DELIMS = new Set("(),:!{}");

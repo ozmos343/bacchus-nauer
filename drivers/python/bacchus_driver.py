@@ -15,7 +15,7 @@ import re
 import sys
 
 HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
-NUMBER = re.compile(r"^[+-]?(\d+\.?\d*|\.\d+)(%|px|deg|ms|s)?$")
+NUMBER = re.compile(r"^([+-]?(?:\d+\.?\d*|\.\d+))(%|px|deg|ms|s)?$")
 FRACTION = re.compile(r"^([+-]?\d+)/(\d+)$")
 IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
 DELIMS = set("(),:!{}")

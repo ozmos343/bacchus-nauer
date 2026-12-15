@@ -404,7 +404,9 @@ export function continuations(tables, text, caret) {
 
 export function docsAtCaret(tables, text, caret) {
   const toks = scan(tables, text);
-  const tok = toks.find((t) => caret >= t.start && caret <= t.end);
+  const tok = toks.find((t) => caret > t.start && caret < t.end) ||
+              toks.find((t) => t.start === caret) ||
+              toks.find((t) => caret >= t.start && caret <= t.end);
   if (!tok) return { found: false };
   const name = unquote(tok.text);
   const blends = tables.enums?.blends || [];

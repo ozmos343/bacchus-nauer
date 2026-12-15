@@ -494,9 +494,25 @@ func DocsAtCaret(d *decl.Declaration, text string, caret int) map[string]any {
 	toks := Scan(d, text)
 	var tok *Token
 	for i := range toks {
-		if caret >= toks[i].Start && caret <= toks[i].End {
+		if caret > toks[i].Start && caret < toks[i].End {
 			tok = &toks[i]
 			break
+		}
+	}
+	if tok == nil {
+		for i := range toks {
+			if toks[i].Start == caret {
+				tok = &toks[i]
+				break
+			}
+		}
+	}
+	if tok == nil {
+		for i := range toks {
+			if caret >= toks[i].Start && caret <= toks[i].End {
+				tok = &toks[i]
+				break
+			}
 		}
 	}
 	if tok == nil {

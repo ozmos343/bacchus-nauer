@@ -473,7 +473,9 @@ def continuations(tables, text, caret):
 
 def docs_at_caret(tables, text, caret):
     toks = scan(tables, text)
-    tok = next((t for t in toks if t.start <= caret <= t.end), None)
+    tok = (next((t for t in toks if t.start < caret < t.end), None)
+           or next((t for t in toks if t.start == caret), None)
+           or next((t for t in toks if t.start <= caret <= t.end), None))
     if tok is None:
         return {"found": False}
     name = unquote(tok.text)

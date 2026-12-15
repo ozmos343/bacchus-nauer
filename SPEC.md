@@ -1631,13 +1631,35 @@ oz commissioned "do the consolidation fixes then build slice one"
 
 ### 14.3 honest gaps against §10
 
-- **vscode grammars generated but not wired, both languages**: the
-  generated grammar (8 flat patterns) is poorer than the existing
-  hand/generator-derived grammars (repository captures, definition/
-  reference scopes, tabstop snippets). landing poorer would regress;
-  generated artifacts sit alongside for drift comparison. generator
-  needs repository/capture patterns + snippet tabstops, or
-  declaration-carried snippet bodies.
+- **vscode grammars: gap closed 2026-12-15** (oz held prod deploy
+  until the kit "supports all the things properly"; no prod deploys
+  in this work). generator 0.2.0 learned repository/capture rules +
+  tabstop snippets via the declaration `editor` section (§4.10):
+  vocabulary alternations derive from the declaration, capture/
+  operator/sigil rules and snippet bodies are declaration-carried,
+  snippet choice lists expand from the vocabulary. parity proven by
+  pattern/scope inventory diff against the hand grammars:
+  gigglebitch identical scope set and identical word lists per rule
+  (12 repository rules; 29 effects, 20 blends, 51 parameters, 47 enum
+  values; number fraction folded into the main pattern, 19→18 leaf
+  patterns, same tokens); kinesys identical scope set, same 22
+  includes/23 rules, gen-only coverage persist/x/y keywords and
+  underscore easing spellings. snippets: gigglebitch 5/5 identical;
+  kinesys 12/15 identical, 3 choice lists reordered to declaration
+  order, +3 new (background/voices/output). wired into both
+  extensions with regenerate-and-diff drift checks
+  (`scripts/generate.mjs --check`, in gigglebitch `npm test`;
+  standalone checkouts skip loudly, same contract as the language
+  repos); local `generate-grammar.py` retired. vsix repackaged:
+  gigglebitch 0.1.2 (disk was 0.1.0 vs package.json 0.1.1), kinesys
+  0.2.1. declaration hashes gigglebitch `47a55e4d27104a09`, kinesys
+  `826c49eb57ff7950`; consumer artifacts restamped (stamp/hash only
+  outside vscode). remaining deviation: snippets json carries no
+  in-file stamp (a stamp key would parse as a snippet) — drift
+  check covers it byte for byte; kinesys extension remains
+  unversioned in the canonical dsl tree (vscode/ excluded from
+  vendoring), so its wiring has no commit, only the declaration +
+  tables commits in kinesys-service.
 - **llm prompt generated but not wired, both languages**: generated
   prompt is thinner than the hand-built registry prompts (per-param
   descriptions, rules blocks). artifacts landed + hash-pinned; wiring

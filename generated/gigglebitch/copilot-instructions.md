@@ -36,6 +36,6 @@ prims (name: slots with type/default/range):
 - polygon: segments int=6 [3 to 12] — kaleidoscope fold: the image folded around its centre into a wedge, repeated around the circle.
 - noise: amount float=0.2 [0 to 1] %ok — uniform per-pixel, per-channel noise in [-amount, +amount].
 - scan: band int=48 [8 to 512], length int=120 [0 to 512], angle float=0 [0 to 360] — a swipe: a random horizontal band smeared along an angle by length pixels, the rest of the image untouched.
-detectors: lightness, darkness, edges, saturation
 blends: normal, multiply, screen, overlay, difference, add, hard_light, darken, lighten, color_dodge, color_burn, linear_burn, soft_light, vivid_light, linear_light, pin_light, hard_mix, exclusion, subtract, divide
+detectors: lightness, darkness, edges, saturation
 keywords: layer, use, as, sub, alias, ?, $, !, blend, fade, mode, parens

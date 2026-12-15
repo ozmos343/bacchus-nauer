@@ -299,8 +299,8 @@ func vscodeGrammar(d *decl.Declaration) string {
 			kwNames = append(kwNames, k.Name)
 		}
 	}
-	for _, entries := range d.Vocabulary.Enums {
-		for _, e := range entries {
+	for _, kind := range sortedKeys(d.Vocabulary.Enums) {
+		for _, e := range d.Vocabulary.Enums[kind] {
 			enumNames = append(enumNames, e.Name)
 		}
 	}

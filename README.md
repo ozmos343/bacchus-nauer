@@ -19,4 +19,27 @@ only. the full design, the audit
 evidence behind it, the layer map for what comes later, and the migration
 proof that defines "done" are in [SPEC.md](SPEC.md).
 
-status: spec (2026-12-15). no implementation yet — spec first, by design.
+status: slice 1 building (2026-12-15) — go core, drivers, fixtures, and the gigglebitch/kinesys migration proof in progress. spec remains the authority.
+
+## using it
+
+```sh
+# build the generator (go 1.27+)
+go build -o bacchus ./cmd/bacchus
+
+./bacchus validate declarations/gigglebitch.json
+./bacchus generate declarations/gigglebitch.json generated/gigglebitch
+./bacchus check declarations/gigglebitch.json generated/gigglebitch   # drift check
+./bacchus fixtures declarations/gigglebitch.json fixtures/gigglebitch.json --drivers
+./bacchus hooks declarations/gigglebitch.json
+echo '{"op":"diagnostics","input":"layer scanlien bands 12"}' | ./bacchus query declarations/gigglebitch.json
+```
+
+a language definition is one json declaration (spec §4). the generator
+produces python/js driver tables, cheat sheet, llm prompt, vscode
+grammar/snippets, registry payload, and copilot instructions into an
+output directory; consumers check those artifacts in and run the drift
+check in tests. editor services (continuations, docs-at-caret, nudging,
+diagnostics, rename) are pure functions in the go reference and in the
+small generic python/js driver runtimes under `drivers/`, kept honest by
+the conformance fixture corpus under `fixtures/`.

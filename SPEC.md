@@ -609,6 +609,49 @@ docs cover both and fixtures pin both.
   declarations (they are data; migrating data is the easy kind). host
   code hooks (§4.6) version with the language, not the schema.
 
+### 4.10 editor surface (additive, generator 0.2.0)
+
+the vscode rows of §5 need more than vocabulary: repository capture
+patterns (definition/reference scopes), operators, sigils, removed
+words, and tabstop snippets. §14.3 recorded the choice — generator
+repository/capture support plus declaration-carried snippet bodies —
+and this is that field. a declaration may carry an `editor` section:
+
+- identity: `scopeName`, `grammarName`, `scopeSuffix` (appended to
+  every rule scope), `fileTypes`, `uuid`, `caseInsensitive` default.
+- `rules[]`: ordered repository rules. each rule is exactly one form:
+  - `builtin`: `comment` (from `language.comment`), `string-double`,
+    `string-single`, `regex`, `color` (hex), `number` (pattern derived
+    from slot units + percent acceptance, shaped by `number` options:
+    sign, leadingDot, fraction, range, guard, extraUnits for clause
+    units no slot declares).
+  - `vocabulary`: an alternation derived from the declaration —
+    `prims` (+aliases), `keywords` (word keywords only; sigils are
+    literal rules), `slots`, `slotValues` (inline enum values),
+    `booleans`, `enums`, `enums:<kind>`, `catalog:<name>`, `+`-joined
+    for unions, with `extra`/`exclude` adjustments, `form: hyphen`
+    (catalog names spelled with hyphens) or `underscore-variants`
+    (hyphenated names also match their underscore spelling), and
+    `lineStart` for `^(\s*)(vocab)\b` capture rules. this is the
+    anti-lag mechanism: a new keyword/prim/easing highlights the day
+    it is declared, with no grammar edit.
+  - literal `match` / `begin`+`end` with `captures` (group → scope):
+    definition/reference shapes and other surface facts vocabulary
+    cannot express.
+  - a group of nested `patterns`, or an `include` of another rule
+    (nested only; `repositoryOnly` rules exist for includes).
+- `snippets[]`: declaration-carried tabstop bodies (`name`, `prefix`,
+  `body[]`, `description` — all required, prefixes unique). choice
+  lists expand from the vocabulary: `{{prims}}`, `{{enums:<kind>}}`,
+  `{{catalog:<name>[:hyphen]}}`, declaration order; an unknown
+  expansion fails generation loudly (§5 derivation is total or loud).
+
+without an `editor` section the generator falls back to the flat
+vocabulary grammar and one snippet per statement-shape example.
+snippets json carries no in-file stamp (a stamp key would parse as a
+snippet); the grammar carries `generatedBy`, and the drift check
+covers both files byte for byte.
+
 ## 5. derivation: one declaration, every artifact
 
 each row: what is derived, its format, and where it lands in the two

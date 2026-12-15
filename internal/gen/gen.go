@@ -24,8 +24,16 @@ func Artifacts(d *decl.Declaration) (map[string]string, error) {
 	out["tables.mjs"] = jsTables(d, tables)
 	out["cheat-sheet.md"] = CheatSheet(d)
 	out["llm-prompt.txt"] = LLMPrompt(d)
-	out["vscode-grammar.json"] = vscodeGrammar(d)
-	out["vscode-snippets.json"] = vscodeSnippets(d)
+	grammar, err := vscodeGrammar(d)
+	if err != nil {
+		return nil, err
+	}
+	out["vscode-grammar.json"] = grammar
+	snippets, err := vscodeSnippets(d)
+	if err != nil {
+		return nil, err
+	}
+	out["vscode-snippets.json"] = snippets
 	out["registry.json"] = registryPayload(d)
 	out["copilot-instructions.md"] = copilot(d)
 	out["declaration.hash"] = d.Hash + "\n"
@@ -271,84 +279,6 @@ func firstSentence(s string) string {
 		return s[:i+1]
 	}
 	return s
-}
-
-func vscodeGrammar(d *decl.Declaration) string {
-	alt := func(names []string) string {
-		var esc []string
-		for _, n := range names {
-			esc = append(esc, regexpEscape(n))
-		}
-		sort.Slice(esc, func(i, j int) bool { return len(esc[i]) > len(esc[j]) })
-		return "\\b(" + strings.Join(esc, "|") + ")\\b"
-	}
-	var primNames, kwNames, slotNames, enumNames []string
-	slotSeen := map[string]bool{}
-	for _, p := range d.Vocabulary.Prims {
-		primNames = append(primNames, p.Name)
-		primNames = append(primNames, p.Aliases...)
-		for _, s := range p.Slots {
-			if !slotSeen[s.Name] {
-				slotSeen[s.Name] = true
-				slotNames = append(slotNames, s.Name)
-			}
-		}
-	}
-	for _, k := range d.Keywords {
-		if len(k.Name) > 1 {
-			kwNames = append(kwNames, k.Name)
-		}
-	}
-	for _, kind := range sortedKeys(d.Vocabulary.Enums) {
-		for _, e := range d.Vocabulary.Enums[kind] {
-			enumNames = append(enumNames, e.Name)
-		}
-	}
-	for _, c := range d.Vocabulary.Catalogs {
-		enumNames = append(enumNames, c.Entries...)
-	}
-	grammar := map[string]any{
-		"$schema":     "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
-		"name":        d.Language.Name,
-		"scopeName":   "source." + d.Language.Name,
-		"generatedBy": d.Stamp(),
-		"patterns": []map[string]any{
-			{"name": "comment.line.number-sign." + d.Language.Name, "match": "#.*$"},
-			{"name": "string.quoted.double." + d.Language.Name, "match": "\"[^\"]*\""},
-			{"name": "keyword.control." + d.Language.Name, "match": alt(kwNames)},
-			{"name": "support.function.prim." + d.Language.Name, "match": alt(primNames)},
-			{"name": "variable.parameter.slot." + d.Language.Name, "match": alt(slotNames)},
-			{"name": "constant.language.enum." + d.Language.Name, "match": alt(enumNames)},
-			{"name": "constant.numeric." + d.Language.Name,
-				"match": "[+-]?\\b\\d+(\\.\\d+)?(%|px|deg|ms|s)?\\b|[+-]?\\b\\d+/\\d+\\b"},
-			{"name": "variable.other.definition." + d.Language.Name, "match": "\\$[A-Za-z_][A-Za-z0-9_-]*"},
-		},
-	}
-	b, _ := json.MarshalIndent(grammar, "", "  ")
-	return string(b) + "\n"
-}
-
-func regexpEscape(s string) string {
-	r := strings.NewReplacer(`\`, `\\`, `.`, `\.`, `+`, `\+`, `*`, `\*`,
-		`?`, `\?`, `(`, `\(`, `)`, `\)`, `[`, `\[`, `]`, `\]`, `{`, `\{`,
-		`}`, `\}`, `^`, `\^`, `$`, `\$`, `|`, `\|`)
-	return r.Replace(s)
-}
-
-func vscodeSnippets(d *decl.Declaration) string {
-	snips := map[string]any{}
-	for _, s := range d.StatementShapes {
-		if s.Docs.Example == "" {
-			continue
-		}
-		snips[d.Language.Name+" "+s.ID] = map[string]any{
-			"prefix":      s.ID,
-			"body":        []string{s.Docs.Example},
-			"description": s.Docs.Description,
-		}
-	}
-	b, _ := json.MarshalIndent(snips, "", "  ")
-	return string(b) + "\n"
 }
 
 func registryPayload(d *decl.Declaration) string {

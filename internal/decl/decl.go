@@ -15,7 +15,7 @@ import (
 )
 
 const SchemaVersion = 1
-const GeneratorVersion = "0.1.0"
+const GeneratorVersion = "0.2.0"
 
 type Declaration struct {
 	Bacchus         int                `json:"bacchus"`
@@ -28,6 +28,7 @@ type Declaration struct {
 	Reuse           Reuse              `json:"reuse"`
 	Validate        Validate           `json:"validate"`
 	Docs            Docs               `json:"docs,omitempty"`
+	Editor          *Editor            `json:"editor,omitempty"`
 
 	Raw  []byte `json:"-"`
 	Hash string `json:"-"`
@@ -151,6 +152,68 @@ type Validate struct {
 
 type Docs struct {
 	Syntax string `json:"syntax,omitempty"`
+}
+
+// Editor is the declaration-carried editor surface (spec §4.10): the
+// tmLanguage grammar identity, the ordered highlight rules, and the
+// tabstop snippets. vocabulary alternations are derived by the
+// generator; rules declare only what vocabulary cannot express
+// (definition/reference captures, operators, sigils, removed words).
+type Editor struct {
+	ScopeName       string          `json:"scopeName,omitempty"`
+	GrammarName     string          `json:"grammarName,omitempty"`
+	ScopeSuffix     string          `json:"scopeSuffix,omitempty"`
+	FileTypes       []string        `json:"fileTypes,omitempty"`
+	UUID            string          `json:"uuid,omitempty"`
+	CaseInsensitive bool            `json:"caseInsensitive,omitempty"`
+	Rules           []EditorRule    `json:"rules,omitempty"`
+	Snippets        []EditorSnippet `json:"snippets,omitempty"`
+}
+
+// EditorRule is one repository rule. exactly one form per rule:
+// builtin, vocabulary (optionally lineStart), literal match/begin+end,
+// a group of nested patterns, or an include (nested only).
+type EditorRule struct {
+	ID              string            `json:"id,omitempty"`
+	Scope           string            `json:"scope,omitempty"` // suffix appended by generator
+	Builtin         string            `json:"builtin,omitempty"`
+	Vocabulary      string            `json:"vocabulary,omitempty"` // prims|keywords|slots|slotValues|booleans|enums[:kind]|catalog:name, "+"-joined
+	Extra           []string          `json:"extra,omitempty"`
+	Exclude         []string          `json:"exclude,omitempty"`
+	Form            string            `json:"form,omitempty"` // hyphen | underscore-variants
+	LineStart       bool              `json:"lineStart,omitempty"`
+	Match           string            `json:"match,omitempty"`
+	Begin           string            `json:"begin,omitempty"`
+	End             string            `json:"end,omitempty"`
+	Captures        map[string]string `json:"captures,omitempty"`
+	CaseInsensitive *bool             `json:"caseInsensitive,omitempty"`
+	RepositoryOnly  bool              `json:"repositoryOnly,omitempty"`
+	Include         string            `json:"include,omitempty"`
+	Number          *NumberOptions    `json:"number,omitempty"`
+	Patterns        []EditorRule      `json:"patterns,omitempty"`
+}
+
+// NumberOptions shapes the builtin number pattern. units are derived
+// from slot units + percent; ExtraUnits covers clause units no slot
+// declares (kinesys durations).
+type NumberOptions struct {
+	Sign       bool     `json:"sign,omitempty"`
+	LeadingDot bool     `json:"leadingDot,omitempty"`
+	Fraction   bool     `json:"fraction,omitempty"`
+	Range      bool     `json:"range,omitempty"`
+	Guard      bool     `json:"guard,omitempty"`
+	ExtraUnits []string `json:"extraUnits,omitempty"`
+}
+
+// EditorSnippet is one tabstop snippet. body lines may carry
+// {{prims}} / {{enums:kind}} / {{catalog:name[:hyphen]}} expansions,
+// rendered by the generator as comma-joined choice lists so snippet
+// vocabulary cannot drift from the declaration.
+type EditorSnippet struct {
+	Name        string   `json:"name"`
+	Prefix      string   `json:"prefix"`
+	Body        []string `json:"body"`
+	Description string   `json:"description"`
 }
 
 func Load(path string) (*Declaration, error) {
@@ -309,6 +372,106 @@ func (d *Declaration) Check() []string {
 	case "render", "resolve", "none":
 	default:
 		add("validate.dryRun: %q, want render|resolve|none", d.Validate.DryRun)
+	}
+
+	if d.Editor != nil {
+		ruleIDs := map[string]bool{}
+		var checkRule func(r EditorRule, nested bool)
+		checkRule = func(r EditorRule, nested bool) {
+			where := "editor rule"
+			if r.ID != "" {
+				where = fmt.Sprintf("editor rule %q", r.ID)
+			}
+			if !nested {
+				if r.ID == "" {
+					add("editor rule: id required at top level")
+				} else if ruleIDs[r.ID] {
+					add("editor rule %q: duplicate id", r.ID)
+				}
+				ruleIDs[r.ID] = true
+			}
+			forms := 0
+			for _, set := range []bool{r.Builtin != "", r.Vocabulary != "" || len(r.Extra) > 0,
+				r.Match != "", r.Begin != "",
+				len(r.Patterns) > 0 && r.Begin == "" && r.Builtin == "", r.Include != ""} {
+				if set {
+					forms++
+				}
+			}
+			if forms != 1 {
+				add("%s: exactly one of builtin|vocabulary/extra|match|begin|patterns|include required, got %d", where, forms)
+			}
+			if r.Include != "" && !nested {
+				add("%s: include is nested-only", where)
+			}
+			if r.LineStart && r.Vocabulary == "" && len(r.Extra) == 0 {
+				add("%s: lineStart needs a vocabulary alternation", where)
+			}
+			if r.Scope == "" && len(r.Patterns) == 0 && r.Include == "" {
+				add("%s: scope required", where)
+			}
+			switch r.Builtin {
+			case "", "comment", "string-double", "string-single", "regex", "color", "number":
+			default:
+				add("%s: unknown builtin %q", where, r.Builtin)
+			}
+			switch r.Form {
+			case "", "hyphen", "underscore-variants":
+			default:
+				add("%s: unknown form %q", where, r.Form)
+			}
+			for _, src := range strings.Split(r.Vocabulary, "+") {
+				if src == "" {
+					continue
+				}
+				switch {
+				case src == "prims" || src == "keywords" || src == "slots" ||
+					src == "slotValues" || src == "booleans" || src == "enums":
+				case strings.HasPrefix(src, "enums:"):
+					if _, ok := d.Vocabulary.Enums[strings.TrimPrefix(src, "enums:")]; !ok {
+						add("%s: vocabulary %q is not a declared enums kind", where, src)
+					}
+				case strings.HasPrefix(src, "catalog:"):
+					found := false
+					for _, c := range d.Vocabulary.Catalogs {
+						if c.Name == strings.TrimPrefix(src, "catalog:") {
+							found = true
+						}
+					}
+					if !found {
+						add("%s: vocabulary %q is not a declared catalog", where, src)
+					}
+				default:
+					add("%s: unknown vocabulary source %q", where, src)
+				}
+			}
+			for g := range r.Captures {
+				if g == "" || strings.Trim(g, "0123456789") != "" {
+					add("%s: capture key %q is not a group number", where, g)
+				}
+			}
+			for _, sub := range r.Patterns {
+				checkRule(sub, true)
+			}
+		}
+		for _, r := range d.Editor.Rules {
+			checkRule(r, false)
+		}
+		snipNames := map[string]bool{}
+		snipPrefixes := map[string]bool{}
+		for _, sn := range d.Editor.Snippets {
+			if sn.Name == "" || sn.Prefix == "" || len(sn.Body) == 0 || sn.Description == "" {
+				add("editor snippet %q: name, prefix, body and description all required", sn.Name)
+			}
+			if snipNames[sn.Name] {
+				add("editor snippet %q: duplicate name", sn.Name)
+			}
+			if snipPrefixes[sn.Prefix] {
+				add("editor snippet %q: duplicate prefix %q", sn.Name, sn.Prefix)
+			}
+			snipNames[sn.Name] = true
+			snipPrefixes[sn.Prefix] = true
+		}
 	}
 	sort.Strings(errs)
 	return errs

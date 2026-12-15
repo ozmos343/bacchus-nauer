@@ -780,7 +780,11 @@ def _rational_of(num_text):
 
 def number_span_at(tables, text, caret):
     toks = scan(tables, text)
-    tok = next((t for t in toks if t.start <= caret <= t.end), None)
+    tok = (next((t for t in toks if t.start < caret < t.end), None)
+           or next((t for t in toks
+                    if t.end == caret and any(c.isdigit() for c in t.text)), None)
+           or next((t for t in toks if t.start == caret), None)
+           or next((t for t in toks if t.start <= caret <= t.end), None))
     if tok is None:
         return {"found": False}
     if (tok.text[:1] in ("\"", "'") or HEX_COLOR.match(tok.text)
@@ -793,7 +797,7 @@ def number_span_at(tables, text, caret):
         part_maps = [
             {"text": parts[0], "start": tok.start, "end": tok.start + dots},
             {"text": parts[1], "start": tok.start + dots + 2, "end": tok.end}]
-        if dots <= rel <= dots + 2:
+        if dots < rel < dots + 2:
             return {"found": True, "both": True, "start": tok.start,
                     "end": tok.end, "text": tok.text, "parts": part_maps}
         for part in part_maps:

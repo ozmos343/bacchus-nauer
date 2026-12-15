@@ -687,7 +687,10 @@ function rationalOf(numText) {
    the whole range. */
 export function numberSpanAt(tables, text, caret) {
   const toks = scan(tables, text);
-  const tok = toks.find((t) => caret >= t.start && caret <= t.end);
+  const tok = toks.find((t) => caret > t.start && caret < t.end) ||
+              toks.find((t) => t.end === caret && /\d/.test(t.text)) ||
+              toks.find((t) => t.start === caret) ||
+              toks.find((t) => caret >= t.start && caret <= t.end);
   if (!tok) return { found: false };
   if (tok.text[0] === '"' || tok.text[0] === "'" ||
       HEX_COLOR.test(tok.text) ||
@@ -703,7 +706,7 @@ export function numberSpanAt(tables, text, caret) {
       { text: rangeParts[0], start: tok.start, end: tok.start + dots },
       { text: rangeParts[1], start: tok.start + dots + 2, end: tok.end },
     ];
-    if (rel >= dots && rel <= dots + 2)
+    if (rel > dots && rel < dots + 2)
       return { found: true, both: true, start: tok.start, end: tok.end,
                text: tok.text, parts };
     const hit = parts.find((part) => caret >= part.start && caret <= part.end);

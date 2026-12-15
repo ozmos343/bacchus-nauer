@@ -399,9 +399,33 @@ func NumberSpanAt(d *decl.Declaration, text string, caret int) map[string]any {
 	toks := Scan(d, text)
 	var tok *Token
 	for i := range toks {
-		if caret >= toks[i].Start && caret <= toks[i].End {
+		if caret > toks[i].Start && caret < toks[i].End {
 			tok = &toks[i]
 			break
+		}
+	}
+	if tok == nil {
+		for i := range toks {
+			if toks[i].End == caret && strings.ContainsAny(toks[i].Text, "0123456789") {
+				tok = &toks[i]
+				break
+			}
+		}
+	}
+	if tok == nil {
+		for i := range toks {
+			if toks[i].Start == caret {
+				tok = &toks[i]
+				break
+			}
+		}
+	}
+	if tok == nil {
+		for i := range toks {
+			if caret >= toks[i].Start && caret <= toks[i].End {
+				tok = &toks[i]
+				break
+			}
 		}
 	}
 	if tok == nil {
@@ -420,7 +444,7 @@ func NumberSpanAt(d *decl.Declaration, text string, caret int) map[string]any {
 			{"text": parts[0], "start": tok.Start, "end": tok.Start + dots},
 			{"text": parts[1], "start": tok.Start + dots + 2, "end": tok.End},
 		}
-		if rel >= dots && rel <= dots+2 {
+		if rel > dots && rel < dots+2 {
 			return map[string]any{"found": true, "both": true,
 				"start": tok.Start, "end": tok.End, "text": tok.Text,
 				"parts": partMaps}

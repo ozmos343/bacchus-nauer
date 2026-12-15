@@ -132,6 +132,369 @@
   "docs": {
     "syntax": "one grammar, two dialects. a file is a strategy (a reusable staging decision: layout + prims, works on any song) or a playbook (bound to one song: sections of lyric lines, each calling strategies by name or writing prims inline). statements are newline-terminated; blocks use { ... }; # starts a comment; keywords are lowercase (matched case-insensitively); strings are \"...\" or '...'; /.../ is a regex; strategy names are quoted strings, group and section names are bare identifiers (hyphens allowed: verse-1). numbers are rational: 0.5, .5, 1/2, and 50% are the same value, and the written form is preserved.\n\nstrategy \"the slam\" version 1 {\n  layout: center-stack\n  target: word\n  rotation: pivot (50%, -120%), -38deg -> 0deg, 0.35s fixed, ease-out-back\n  position: y +180px -> 0px, 0.35s fixed, ease-out-cubic\n  create dust at word corner, duration 0.3s, lifetime 0.6s {\n    scale: 0.4 -> 1.6, 0.6s fixed, ease-out-cubic\n    opacity: 0.9 -> 0, 0.6s fixed, linear\n  }\n}\n\nplaybook \"my playbook\" for song demo_song {\n  group hook = lines 23..30\n  section intro, lines 1..4 {\n    use \"@system/line fade\"\n    use \"@system/word fly-in\" on word[1]\n  }\n  section bridge, from 1:24 to 1:40 {\n    use \"the slam\" as \"slam-1\"\n    build group[hook] as square, persist section {\n      scale: 0.5 -> 1.0, 0.25s fixed, ease-out-back\n    }\n    when \"slam-1\" ends then create ring at word center, lifetime 0.8s\n  }\n}\n\nprims tween one attribute over time; the 10 attributes are position, scale, rotation, opacity, color, blur, tracking, kerning, skew, content (rotate is an alias for rotation). every prim applies at any granularity (char, word, line, phrase, block, element, section) — a strong suit at one level is never a restriction. a prim line has two spellings with the same meaning: colon form `skew: -12deg -> 0deg, 0.3s fixed` and target-first form `skew chars of word[2] of line 14, -12deg -> 0deg, 0.3s fixed`. values: position `x 0px -> 120px, y 180px -> 0px` or `(0px, 180px) -> (120px, 0px)`; scale `1.4 -> 1.0` or per-axis `x 1.4 -> 1.0, y 0.8 -> 1.0`; rotation `pivot (50%, -120%), -38deg -> 0deg` (pivot % of the target's box, outside 0-100 is a swing/slam); opacity `0 -> 1`; color `white -> #00ff66` (hex or white/black/gold/green/pink/cyan); blur `8px -> 0px`; tracking `0px -> 26px`; kerning `pair \"av\", 0px -> -2px`; skew `-12deg -> 0deg`; content `replace \"old\" with \"new\" [morph chars]` (string or /regex/ find) or `swap to \"text\"` / `swap to asset name`.\n\nafter the value, comma-separated clauses in any order: duration `0.35s fixed` (fixed seconds from the unit's sung start; a bare `0.35s` means fixed) or `stretch` (across the unit's sung duration; `stretch 1/2` a fraction of the window, over 0 and at most 1; `over 0.35s fixed` / `over stretch` are the wordy forms; a fixed duration with no value is an error); easing as a bare name or `ease <name>` (hyphens or underscores; the only easings are linear, ease-out-quad, ease-out-cubic, ease-in-out-cubic, ease-out-back); `hold 0.2s`; `stagger 0.35` or `stagger 35%` (fraction of the window, 0..1, never an absolute delay); `on <target>`; `offset (10px, -5px)`. defaults: stretch, linear, hold 0s, no stagger.\n\naddressing: word[3], word[3] of line 9, line[9], line[9].word[3], words 2..5 of line[3], chars of word[3], group[hook], spawned[dust], or the bare granularity (word, line, phrase) for the current unit. on <target> { ... } scopes a block of prims to one addressed unit. groups name lyric ranges: group hook = lines 23..30 (strategy/playbook level only). named prims: prim \"drop\" = rotation: ... then when \"drop\" lands then ...; forward references work, a name declared twice in one scope is an error, and a link naming nothing in scope is an error.\n\nuse calls a strategy with zero arguments: use \"name\" [@ v2] [as \"inv\"] [on <target>] (unpinned versions float to latest). an unqualified name resolves workspace-first — a workspace strategy shadows the system one; @system/<name> is checked against the system library (flicker, letter reveal, line fade, rgb-split, scale pop, scanlines, tracking spread, word fly-in) at parse time; @handle/<name> defers to the registry/render and is not checked here. a bare system name is sugar: rgb-split on its own line means use \"@system/rgb-split\" (optional on <target>). use belongs at the top of a strategy, playbook, or section.\n\ncreate is a directive, not a prim: create dust at word corner, duration 0.3s, lifetime 0.6s { prims on the spawned unit } — a new unit (text, svg, or formula shape) with an emission window and a lifetime; directives and links cannot nest inside a create or build body. build places bricks: build lines 5..22 as square, persist section { prims ride each brick }; shapes square|grid|row|column|arc (arc takes radius/sweep/center/orientation/flip clauses), persist section|song|phrase. links chain timing: when <target|\"name\"> lands|starts|ends then <prim|create>, when word[3].opacity >= 0.5 then ... (numeric attributes only; color/content are not numbers), when word[3] is visible then ... — a condition fires once, on the transition.\n\nmeta lines belong to exactly one context and error elsewhere: layout:/target:/palette: at the top of a strategy (layouts line|center-stack|structure|pun; palette: <name> or a color list); voices { dj: #00ff66 } and output 1280 x 720 [, 24 fps] in a playbook (a section's , voice <name> must be declared in voices); phrase per line and background footage|sample|clip \"asset\" / background animation \"name\" (dim/seed/hold/group/from-to clauses per kind) in a section. sections are lyric ranges (lines 1..4, line 9 words 2..5), time ranges (from 1:24 to 1:40), or both; lyric lines are 1-based and sections partition them. never invent a prim, easing, keyword, or strategy name — if it is not in this vocabulary, it does not exist."
   },
+  "editor": {
+    "caseInsensitive": true,
+    "fileTypes": [
+      "strat",
+      "play"
+    ],
+    "grammarName": "Kinesys DSL",
+    "rules": [
+      {
+        "builtin": "color",
+        "caseInsensitive": false,
+        "id": "color",
+        "scope": "constant.color"
+      },
+      {
+        "builtin": "comment",
+        "caseInsensitive": false,
+        "id": "comment",
+        "scope": "comment.line.number-sign"
+      },
+      {
+        "captures": {
+          "1": "keyword.control",
+          "2": "string.quoted.double",
+          "3": "keyword.operator",
+          "4": "entity.name.function"
+        },
+        "id": "prim-decl",
+        "match": "\\b(prim)\\s+(\"[^\"]*\"|'[^']*')\\s*(=)\\s*([A-Za-z_][A-Za-z0-9_-]*)",
+        "scope": "keyword.control"
+      },
+      {
+        "captures": {
+          "2": "entity.name.function"
+        },
+        "caseInsensitive": false,
+        "form": "hyphen",
+        "id": "sugar",
+        "lineStart": true,
+        "scope": "punctuation.whitespace",
+        "vocabulary": "catalog:strategies"
+      },
+      {
+        "builtin": "string-double",
+        "caseInsensitive": false,
+        "id": "string-double",
+        "patterns": [
+          {
+            "include": "namespace-in-string"
+          }
+        ],
+        "scope": "string.quoted.double"
+      },
+      {
+        "builtin": "string-single",
+        "caseInsensitive": false,
+        "id": "string-single",
+        "patterns": [
+          {
+            "include": "namespace-in-string"
+          }
+        ],
+        "scope": "string.quoted.single"
+      },
+      {
+        "builtin": "regex",
+        "caseInsensitive": false,
+        "id": "regex",
+        "scope": "string.regexp"
+      },
+      {
+        "captures": {
+          "1": "entity.name.section"
+        },
+        "id": "section-decl",
+        "match": "\\bsection\\s+([A-Za-z_][A-Za-z0-9_-]*)",
+        "scope": "keyword.control"
+      },
+      {
+        "captures": {
+          "1": "entity.name.type"
+        },
+        "id": "group-decl",
+        "match": "\\bgroup\\s+([A-Za-z_][A-Za-z0-9_-]*)\\s*=",
+        "scope": "keyword.control"
+      },
+      {
+        "captures": {
+          "1": "entity.name.function"
+        },
+        "id": "create-decl",
+        "match": "\\bcreate\\s+([A-Za-z_][A-Za-z0-9_-]*)",
+        "scope": "keyword.control"
+      },
+      {
+        "captures": {
+          "2": "entity.name.function"
+        },
+        "caseInsensitive": false,
+        "id": "prim-line",
+        "lineStart": true,
+        "scope": "punctuation.whitespace",
+        "vocabulary": "prims"
+      },
+      {
+        "caseInsensitive": false,
+        "id": "time",
+        "match": "\\b[0-9]+:[0-9]{2}\\b",
+        "scope": "constant.numeric"
+      },
+      {
+        "id": "version-pin",
+        "match": "\\bv[0-9]+\\b",
+        "scope": "constant.numeric"
+      },
+      {
+        "builtin": "number",
+        "caseInsensitive": false,
+        "id": "number",
+        "number": {
+          "extraUnits": [
+            "ms",
+            "s"
+          ],
+          "fraction": true,
+          "guard": true,
+          "leadingDot": true,
+          "sign": true
+        },
+        "scope": "constant.numeric"
+      },
+      {
+        "id": "named-color",
+        "scope": "constant.color",
+        "vocabulary": "enums:colors"
+      },
+      {
+        "form": "underscore-variants",
+        "id": "easing",
+        "scope": "support.constant",
+        "vocabulary": "enums:easings"
+      },
+      {
+        "exclude": [
+          "line"
+        ],
+        "extra": [
+          "persist"
+        ],
+        "id": "layout-value",
+        "scope": "support.type",
+        "vocabulary": "enums:layouts+enums:build-shapes"
+      },
+      {
+        "id": "keyword",
+        "scope": "keyword.control",
+        "vocabulary": "keywords"
+      },
+      {
+        "id": "prim-name",
+        "scope": "entity.name.function",
+        "vocabulary": "prims"
+      },
+      {
+        "caseInsensitive": false,
+        "id": "operator",
+        "match": "->|>=|<=|==|!=|>|<|\\.\\.|@|=",
+        "scope": "keyword.operator"
+      },
+      {
+        "caseInsensitive": false,
+        "id": "punctuation",
+        "match": "[{}\\(\\)\\[\\],:\\.]",
+        "scope": "punctuation"
+      },
+      {
+        "caseInsensitive": false,
+        "id": "identifier",
+        "match": "[A-Za-z_][A-Za-z0-9_-]*",
+        "scope": "variable.other"
+      },
+      {
+        "caseInsensitive": false,
+        "id": "namespace-in-string",
+        "match": "@(system|handle)/[^\\\"\\\\\\n]*",
+        "repositoryOnly": true,
+        "scope": "entity.name.namespace"
+      }
+    ],
+    "scopeName": "source.kinesys-dsl",
+    "scopeSuffix": "kinesys",
+    "snippets": [
+      {
+        "body": [
+          "build ${1:lines 5..22} as ${2|{{enums:build-shapes}}|}, persist ${3|{{enums:build-persists}}|} {",
+          "  ${4:scale}: ${5:0.5} -> ${6:1.0}, ${7:0.25s} fixed, ${8:ease-out-back}",
+          "}"
+        ],
+        "description": "Kinesys DSL build directive (v0.2): place a lyric range or group into a geometric structure that persists, with prims riding on each brick",
+        "name": "Build directive",
+        "prefix": "build"
+      },
+      {
+        "body": [
+          "create ${1:dust} at ${2:word} ${3:corner}, duration ${4:0.3s}, lifetime ${5:0.6s} {",
+          "  ${6:scale}: ${7:0.4} -> ${8:1.6}, ${9:0.6s} fixed, ${10:ease-out-cubic}",
+          "  ${11:opacity}: ${12:0.9} -> ${13:0}, ${14:0.6s} fixed, linear",
+          "}"
+        ],
+        "description": "Kinesys DSL create directive: spawn a unit with a duration (emission window) and a lifetime, plus prims on the spawned unit",
+        "name": "Create directive",
+        "prefix": "create"
+      },
+      {
+        "body": [
+          "when ${1:word[3]}.${2:opacity} ${3|>=,<=,>,<,==,!=|} ${4:0.5} then ${5:rotate}: ${6:-10deg} -> ${7:0deg}, ${8:0.2s} fixed"
+        ],
+        "description": "Kinesys DSL condition link (v0.2): a prim that fires when a unit's property crosses a threshold",
+        "name": "Link (condition)",
+        "prefix": "whencond"
+      },
+      {
+        "body": [
+          "when ${1:word[1]} of line ${2:39} is ${3|visible,hidden|} then ${4:scale}: ${5:1.0} -> ${6:1.1}, ${7:0.2s} fixed"
+        ],
+        "description": "Kinesys DSL visibility link (v0.2): a prim that fires when a unit becomes visible or hidden",
+        "name": "Link (visible)",
+        "prefix": "whenvis"
+      },
+      {
+        "body": [
+          "prim \"${1:drop}\" = ${2|{{prims}}|}: ${3:-38deg} -> ${4:0deg}, ${5:0.35s} fixed, ${6:ease-out-back}"
+        ],
+        "description": "Kinesys DSL named prim (v0.2): name a prim so links can aim at it by name",
+        "name": "Named prim",
+        "prefix": "primname"
+      },
+      {
+        "body": [
+          "section ${1:bridge}, from ${2:1:24} to ${3:1:40} {",
+          "  use \"${4:line fade}\"",
+          "}"
+        ],
+        "description": "Kinesys DSL time-only section (v0.2): a section declared by time alone, no lyric range",
+        "name": "Section (time-only)",
+        "prefix": "sectiontime"
+      },
+      {
+        "body": [
+          "${1|{{catalog:strategies:hyphen}}|}${2: on ${3:word[1]}}"
+        ],
+        "description": "Kinesys DSL system-treatment sugar (v0.2): a bare system strategy name, sugar for use \"@system/<name>\"",
+        "name": "System treatment (sugar)",
+        "prefix": "system"
+      },
+      {
+        "body": [
+          "use \"@${1|system,handle|}/${2:rgb-split}\"${3: @ v1}${4: as \"${5:slam-1}\"}${6: on ${7:word[1]}}"
+        ],
+        "description": "Kinesys DSL namespaced use (v0.2): call a strategy from @system/ or @handle/, optionally pinned and named",
+        "name": "Use (namespaced)",
+        "prefix": "use@"
+      },
+      {
+        "body": [
+          "group ${1:hook} = lines ${2:23}..${3:30}"
+        ],
+        "description": "Kinesys DSL group declaration: name a lyric range so prims and uses can target it by identifier",
+        "name": "Group declaration",
+        "prefix": "group"
+      },
+      {
+        "body": [
+          "when ${1:word[1]} of line ${2:23} ${3:lands} then ${4:create} ${5:ring} at word center, lifetime ${6:0.8s}"
+        ],
+        "description": "Kinesys DSL link: a prim or create that fires when a unit's event happens",
+        "name": "Link (when/then)",
+        "prefix": "when"
+      },
+      {
+        "body": [
+          "playbook \"${1:name}\" for song ${2:song} {",
+          "  group ${3:hook} = lines ${4:23}..${5:30}",
+          "",
+          "  section ${6:intro}, lines ${7:1}..${8:4} {",
+          "    use \"${9:line fade}\"",
+          "  }",
+          "",
+          "  section ${10:verse-1}, lines ${11:5}..${12:22} {",
+          "    use \"${13:tracking bloom}\"${14: @ v2}",
+          "    ${15:skew} chars of word[${16:2}] of line ${17:14}, ${18:-12deg} -> ${19:0deg}, ${20:0.3s} fixed",
+          "  }",
+          "}"
+        ],
+        "description": "Kinesys DSL playbook skeleton: sections by lyric range, strategies by name, inline prims allowed",
+        "name": "Playbook",
+        "prefix": "playbook"
+      },
+      {
+        "body": [
+          "${1|{{prims}}|}: ${2:0} -> ${3:1}, ${4:0.35s} ${5|fixed,stretch|}, ${6:ease-out-back}"
+        ],
+        "description": "Kinesys DSL prim line: one attribute tweened over time",
+        "name": "Prim line",
+        "prefix": "prim"
+      },
+      {
+        "body": [
+          "section ${1:intro}, lines ${2:1}..${3:4} {",
+          "  use \"${4:line fade}\"",
+          "}"
+        ],
+        "description": "Kinesys DSL playbook section: a lyric range with strategy uses and inline prims",
+        "name": "Section",
+        "prefix": "section"
+      },
+      {
+        "body": [
+          "strategy \"${1:name}\" version ${2:1} {",
+          "  layout: ${3:center-stack}",
+          "  target: ${4:word}",
+          "",
+          "  ${5:rotation}: pivot (${6:50%}, ${7:-120%}), ${8:-38deg} -> ${9:0deg}, ${10:0.35s} fixed, ${11:ease-out-back}",
+          "}"
+        ],
+        "description": "Kinesys DSL strategy skeleton: layout, default target, prims",
+        "name": "Strategy",
+        "prefix": "strategy"
+      },
+      {
+        "body": [
+          "use \"${1:strategy name}\"${2: @ v2}${3: as \"${4:slam-1}\"}${5: on group[hook]}"
+        ],
+        "description": "Kinesys DSL use: call a strategy by name, optionally pinning a version, naming the invocation (v0.2), and a target",
+        "name": "Use strategy",
+        "prefix": "use"
+      },
+      {
+        "body": [
+          "background ${1|{{enums:background-kinds}}|} \"${2:asset}\"${3:, dim ${4:0.3}}$0"
+        ],
+        "description": "Kinesys DSL section background: footage/sample/clip/animation asset behind the section, optional dim",
+        "name": "Background",
+        "prefix": "background"
+      },
+      {
+        "body": [
+          "voices { ${1:dj}: ${2:#00ff66}, ${3:oz}: ${4:#ff00c8} }$0"
+        ],
+        "description": "Kinesys DSL playbook voices: declare voice names and their colours; sections pick one with , voice <name>",
+        "name": "Voices",
+        "prefix": "voices"
+      },
+      {
+        "body": [
+          "output ${1:1280} x ${2:720}${3:, ${4:24} fps}$0"
+        ],
+        "description": "Kinesys DSL playbook output: render dimensions, optional frame rate",
+        "name": "Output",
+        "prefix": "output"
+      }
+    ]
+  },
   "keywords": [
     {
       "description": "a reusable staging decision: layout + prims, works on any song. file form: strategy \"name\" [version N] { ... }.",

@@ -1,93 +1,153 @@
 {
-  "kinesys block-build": {
+  "Background": {
     "body": [
-      "build lines 5..22 as arc, radius 400, sweep 90, persist section {"
+      "background ${1|footage,sample,clip,animation|} \"${2:asset}\"${3:, dim ${4:0.3}}$0"
     ],
-    "description": "build directive: bricks into a shape that persists; body prims ride each brick; directives and links cannot nest inside",
-    "prefix": "block-build"
+    "description": "Kinesys DSL section background: footage/sample/clip/animation asset behind the section, optional dim",
+    "prefix": "background"
   },
-  "kinesys block-create": {
+  "Build directive": {
     "body": [
-      "create dust at word corner, duration 0.3s, lifetime 0.6s {"
+      "build ${1:lines 5..22} as ${2|square,grid,row,column,arc|}, persist ${3|section,song,phrase|} {",
+      "  ${4:scale}: ${5:0.5} -> ${6:1.0}, ${7:0.25s} fixed, ${8:ease-out-back}",
+      "}"
     ],
-    "description": "create directive with an optional body of prims on the spawned unit; directives and links cannot nest inside",
-    "prefix": "block-create"
+    "description": "Kinesys DSL build directive (v0.2): place a lyric range or group into a geometric structure that persists, with prims riding on each brick",
+    "prefix": "build"
   },
-  "kinesys block-on": {
+  "Create directive": {
     "body": [
-      "on word[3] {"
+      "create ${1:dust} at ${2:word} ${3:corner}, duration ${4:0.3s}, lifetime ${5:0.6s} {",
+      "  ${6:scale}: ${7:0.4} -> ${8:1.6}, ${9:0.6s} fixed, ${10:ease-out-cubic}",
+      "  ${11:opacity}: ${12:0.9} -> ${13:0}, ${14:0.6s} fixed, linear",
+      "}"
     ],
-    "description": "on \u003ctarget\u003e { ... } — prims inside inherit the target",
-    "prefix": "block-on"
+    "description": "Kinesys DSL create directive: spawn a unit with a duration (emission window) and a lifetime, plus prims on the spawned unit",
+    "prefix": "create"
   },
-  "kinesys block-section": {
+  "Group declaration": {
     "body": [
-      "section bridge, from 1:24 to 1:40 {"
+      "group ${1:hook} = lines ${2:23}..${3:30}"
     ],
-    "description": "section \u003cname\u003e, \u003clyric-range\u003e [, from \u003ctime\u003e to \u003ctime\u003e] [, voice \u003cname\u003e] { ... } — or time-only: section bridge, from 1:24 to 1:40 { ... }",
-    "prefix": "block-section"
+    "description": "Kinesys DSL group declaration: name a lyric range so prims and uses can target it by identifier",
+    "prefix": "group"
   },
-  "kinesys clause-list": {
+  "Link (condition)": {
     "body": [
-      "scale: 1.4 -\u003e 1.0, 0.35s fixed, ease-out-back"
+      "when ${1:word[3]}.${2:opacity} ${3|>=,<=,>,<,==,!=|} ${4:0.5} then ${5:rotate}: ${6:-10deg} -> ${7:0deg}, ${8:0.2s} fixed"
     ],
-    "description": "trailing clauses on a prim line, any order: duration (0.35s fixed | stretch [1/2] | over ...), easing (bare name or ease \u003cname\u003e), hold \u003cd\u003e, stagger \u003c0..1\u003e, on \u003ctarget\u003e, offset (x, y). defaults: stretch, linear, hold 0s, no stagger",
-    "prefix": "clause-list"
+    "description": "Kinesys DSL condition link (v0.2): a prim that fires when a unit's property crosses a threshold",
+    "prefix": "whencond"
   },
-  "kinesys definition-group": {
+  "Link (visible)": {
     "body": [
-      "group hook = lines 23..30"
+      "when ${1:word[1]} of line ${2:39} is ${3|visible,hidden|} then ${4:scale}: ${5:1.0} -> ${6:1.1}, ${7:0.2s} fixed"
     ],
-    "description": "group declaration: group \u003cname\u003e = \u003clyric-range\u003e [, ...]; strategy/playbook level (inside on-target it inherits the enclosing body's legality)",
-    "prefix": "definition-group"
+    "description": "Kinesys DSL visibility link (v0.2): a prim that fires when a unit becomes visible or hidden",
+    "prefix": "whenvis"
   },
-  "kinesys definition-prim": {
+  "Link (when/then)": {
     "body": [
-      "prim \"drop\" = rotation: -38deg -\u003e 0deg, 0.35s fixed"
+      "when ${1:word[1]} of line ${2:23} ${3:lands} then ${4:create} ${5:ring} at word center, lifetime ${6:0.8s}"
     ],
-    "description": "named prim: prim \"name\" = \u003cprim line\u003e; links aim at the name; forward references work",
-    "prefix": "definition-prim"
+    "description": "Kinesys DSL link: a prim or create that fires when a unit's event happens",
+    "prefix": "when"
   },
-  "kinesys link": {
+  "Named prim": {
     "body": [
-      "when \"drop\" lands then scale: 1.0 -\u003e 1.1, 0.2s fixed"
+      "prim \"${1:drop}\" = ${2|position,scale,rotation,opacity,color,blur,tracking,kerning,skew,content|}: ${3:-38deg} -> ${4:0deg}, ${5:0.35s} fixed, ${6:ease-out-back}"
     ],
-    "description": "when \u003ctarget|\"name\"\u003e \u003clands|starts|ends\u003e then \u003cprim|create\u003e, or a condition: when word[3].opacity \u003e= 0.5 then ..., or a state: when word[3] is visible then ... (fires once, on the transition)",
-    "prefix": "link"
+    "description": "Kinesys DSL named prim (v0.2): name a prim so links can aim at it by name",
+    "prefix": "primname"
   },
-  "kinesys meta": {
+  "Output": {
     "body": [
-      "target: word"
+      "output ${1:1280} x ${2:720}${3:, ${4:24} fps}$0"
     ],
-    "description": "context meta lines: layout:/target:/palette: in a strategy; voices/output in a playbook; phrase per line/background in a section. wrong-context meta is a teaching error, never a silent drop",
-    "prefix": "meta"
+    "description": "Kinesys DSL playbook output: render dimensions, optional frame rate",
+    "prefix": "output"
   },
-  "kinesys prim-colon": {
+  "Playbook": {
     "body": [
-      "opacity: 0 -\u003e 1, stretch"
+      "playbook \"${1:name}\" for song ${2:song} {",
+      "  group ${3:hook} = lines ${4:23}..${5:30}",
+      "",
+      "  section ${6:intro}, lines ${7:1}..${8:4} {",
+      "    use \"${9:line fade}\"",
+      "  }",
+      "",
+      "  section ${10:verse-1}, lines ${11:5}..${12:22} {",
+      "    use \"${13:tracking bloom}\"${14: @ v2}",
+      "    ${15:skew} chars of word[${16:2}] of line ${17:14}, ${18:-12deg} -> ${19:0deg}, ${20:0.3s} fixed",
+      "  }",
+      "}"
     ],
-    "description": "colon form: \u003cprim\u003e: \u003cvalue\u003e [, \u003cclause\u003e]* — the clause list is any-order, comma-separated (duration, easing, hold, stagger, on, offset)",
-    "prefix": "prim-colon"
+    "description": "Kinesys DSL playbook skeleton: sections by lyric range, strategies by name, inline prims allowed",
+    "prefix": "playbook"
   },
-  "kinesys prim-target-first": {
+  "Prim line": {
     "body": [
-      "skew chars of word[2], -12deg -\u003e 0deg, 0.3s fixed"
+      "${1|position,scale,rotation,opacity,color,blur,tracking,kerning,skew,content|}: ${2:0} -> ${3:1}, ${4:0.35s} ${5|fixed,stretch|}, ${6:ease-out-back}"
     ],
-    "description": "target-first form: \u003cprim\u003e \u003ctarget\u003e, \u003cvalue\u003e [, \u003cclause\u003e]* — same model as the colon form",
-    "prefix": "prim-target-first"
+    "description": "Kinesys DSL prim line: one attribute tweened over time",
+    "prefix": "prim"
   },
-  "kinesys reference": {
+  "Section": {
     "body": [
-      "use \"the slam\" as \"slam-1\""
+      "section ${1:intro}, lines ${2:1}..${3:4} {",
+      "  use \"${4:line fade}\"",
+      "}"
     ],
-    "description": "zero-argument strategy invocation: use \"name\" [@ vN] [as \"inv\"] [on \u003ctarget\u003e]. unqualified is workspace-first; @system/ is parse-time checked; @handle/ defers",
-    "prefix": "reference"
+    "description": "Kinesys DSL playbook section: a lyric range with strategy uses and inline prims",
+    "prefix": "section"
   },
-  "kinesys reference-sugar": {
+  "Section (time-only)": {
     "body": [
-      "rgb-split"
+      "section ${1:bridge}, from ${2:1:24} to ${3:1:40} {",
+      "  use \"${4:line fade}\"",
+      "}"
     ],
-    "description": "bare system-treatment name, sugar for use \"@system/\u003cname\u003e\" (hyphens or spaces), optional on \u003ctarget\u003e",
-    "prefix": "reference-sugar"
+    "description": "Kinesys DSL time-only section (v0.2): a section declared by time alone, no lyric range",
+    "prefix": "sectiontime"
+  },
+  "Strategy": {
+    "body": [
+      "strategy \"${1:name}\" version ${2:1} {",
+      "  layout: ${3:center-stack}",
+      "  target: ${4:word}",
+      "",
+      "  ${5:rotation}: pivot (${6:50%}, ${7:-120%}), ${8:-38deg} -> ${9:0deg}, ${10:0.35s} fixed, ${11:ease-out-back}",
+      "}"
+    ],
+    "description": "Kinesys DSL strategy skeleton: layout, default target, prims",
+    "prefix": "strategy"
+  },
+  "System treatment (sugar)": {
+    "body": [
+      "${1|flicker,letter-reveal,line-fade,rgb-split,scale-pop,scanlines,tracking-spread,word-fly-in|}${2: on ${3:word[1]}}"
+    ],
+    "description": "Kinesys DSL system-treatment sugar (v0.2): a bare system strategy name, sugar for use \"@system/<name>\"",
+    "prefix": "system"
+  },
+  "Use (namespaced)": {
+    "body": [
+      "use \"@${1|system,handle|}/${2:rgb-split}\"${3: @ v1}${4: as \"${5:slam-1}\"}${6: on ${7:word[1]}}"
+    ],
+    "description": "Kinesys DSL namespaced use (v0.2): call a strategy from @system/ or @handle/, optionally pinned and named",
+    "prefix": "use@"
+  },
+  "Use strategy": {
+    "body": [
+      "use \"${1:strategy name}\"${2: @ v2}${3: as \"${4:slam-1}\"}${5: on group[hook]}"
+    ],
+    "description": "Kinesys DSL use: call a strategy by name, optionally pinning a version, naming the invocation (v0.2), and a target",
+    "prefix": "use"
+  },
+  "Voices": {
+    "body": [
+      "voices { ${1:dj}: ${2:#00ff66}, ${3:oz}: ${4:#ff00c8} }$0"
+    ],
+    "description": "Kinesys DSL playbook voices: declare voice names and their colours; sections pick one with , voice <name>",
+    "prefix": "voices"
   }
 }

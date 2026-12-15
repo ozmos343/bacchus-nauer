@@ -1344,5 +1344,193 @@
   },
   "docs": {
     "syntax": "one line = one layer. a layer line reads: layer <effect> <param> <value> ... [as <name>] [blend <blend> [<opacity>]]. the `layer` keyword is optional — an effect name starts a layer. a filter may also be parenthesised: `blur(radius: 8)` — pairs are `name: value`, separated by a comma, a newline, or both, never neither; the blend follows the closing paren with the keyword optional (`blur(radius: 8) normal 50%`); `as` works after the paren or name-first; empty parens are valid. a bare value is allowed only on a flat line when the effect has exactly one parameter (`mirror vertical`), never inside parens. use <name> re-uses a layer; use preset <name> inlines a preset. blank lines and # lines are ignored; a..b rolls deterministically from the seed. values carry their meaning: 35% is a percent, 1/2 a fraction, 10px pixels on pixel parameters; % is only on float parameters marked as accepting it (60% is 0.6, checked against the range), never on int, enum, bool, pixel, frequency or angle parameters, or with a space. the blend is how a layer fades (blend screen 80% is a screen blend at 80%; fade is accepted as a synonym for blend); omitting it means normal at 1.0. max 20 layers — a use counts as the layers it expands to. every effect, parameter and blend name must come from this registry — nothing else exists. a sub is a named group of filters — a subroutine. define it once at the top of the file: sub <name>(<arg>, ...) {, then one filter line per line, then } alone on a line. declare each argument in the signature: name is optional and defaults to empty, name: <default> is optional with a default, name! is required. inside the body, put an argument where a value goes, with a $ in front: threshold $edge. a sub renders against a snapshot of the canvas as it was before the sub started: the first inner line takes that snapshot as its input, inner lines run serially in definition order each with its own blend, and the group result blends back into the snapshot with the blend on the reference line. a sub is sealed — inner lines only ever see the previous layer's output, never the sub's base. call a sub by its bare name, with its arguments positionally like any other filter: celshade 30% blend soft_light 60%. an alias is a parametrized single effect — a lambda: alias <name> <effect> <param> <value> ... , with ? where a value is supplied at the use site. use an alias as a layer line (layer <alias> <param> <value> ...) or by bare name. a ? hole is optional — leave it out and the parameter is omitted. ? is for aliases only; subs use declared arguments and $. define a sub, alias, or layer before you use it. a preset is not parametrized — if the user wants variation, define a sub with arguments, do not parametrize the preset. canonical example — cel shading: sub celshade(edge: 0.3) { layer edges mode sobel threshold $edge / layer invert / layer blur mode gaussian radius 8 } then celshade blend soft_light 60%. a sub reference's blend is the sub's exit blend (not a layer fade); a sub with no arguments takes none; subs nest by reference, max 3 deep; definitions live at the top level; an unfilled optional argument omits the parameter — it does not invent a value."
+  },
+  "editor": {
+    "scopeName": "source.glitch",
+    "grammarName": "glitch",
+    "scopeSuffix": "glitch",
+    "fileTypes": [
+      "glitch"
+    ],
+    "uuid": "5f2c9a1e-8b3d-4f6a-9c1e-7a2b3c4d5e6f",
+    "rules": [
+      {
+        "id": "comment",
+        "builtin": "comment",
+        "scope": "comment.line.number-sign"
+      },
+      {
+        "id": "definition",
+        "patterns": [
+          {
+            "scope": "meta.definition",
+            "match": "\\b(sub|alias)\\b\\s+([A-Za-z_][A-Za-z0-9_-]*)",
+            "captures": {
+              "1": "keyword.control",
+              "2": "entity.name.function"
+            }
+          },
+          {
+            "scope": "meta.reference",
+            "match": "\\b(use)\\b(?:\\s+(preset))?\\s+([A-Za-z_][A-Za-z0-9_-]*)",
+            "captures": {
+              "1": "keyword.control",
+              "2": "keyword.control",
+              "3": "variable.other.reference"
+            }
+          },
+          {
+            "scope": "meta.reference",
+            "match": "\\b(as)\\b\\s+([A-Za-z_][A-Za-z0-9_-]*)",
+            "captures": {
+              "1": "keyword.control",
+              "2": "variable.other.reference"
+            }
+          }
+        ]
+      },
+      {
+        "id": "keyword",
+        "vocabulary": "keywords",
+        "extra": [
+          "preset"
+        ],
+        "exclude": [
+          "mode",
+          "parens"
+        ],
+        "scope": "keyword.control"
+      },
+      {
+        "id": "removed",
+        "extra": [
+          "block"
+        ],
+        "scope": "invalid.deprecated"
+      },
+      {
+        "id": "effect",
+        "vocabulary": "prims",
+        "scope": "entity.name.function"
+      },
+      {
+        "id": "blend",
+        "vocabulary": "enums:blends",
+        "scope": "support.constant"
+      },
+      {
+        "id": "parameter",
+        "vocabulary": "slots",
+        "scope": "variable.parameter"
+      },
+      {
+        "id": "enum",
+        "vocabulary": "slotValues+catalog:palettes",
+        "scope": "constant.language"
+      },
+      {
+        "id": "boolean",
+        "vocabulary": "booleans",
+        "scope": "constant.language"
+      },
+      {
+        "id": "number",
+        "patterns": [
+          {
+            "builtin": "number",
+            "scope": "constant.numeric",
+            "number": {
+              "fraction": true,
+              "range": true
+            }
+          },
+          {
+            "match": "\\.\\.",
+            "scope": "keyword.operator.range"
+          }
+        ]
+      },
+      {
+        "id": "sigil",
+        "patterns": [
+          {
+            "match": "\\$[A-Za-z_][A-Za-z0-9_]*",
+            "scope": "variable.other"
+          },
+          {
+            "match": "\\?[A-Za-z_][A-Za-z0-9_]*|\\?",
+            "scope": "variable.other.placeholder"
+          },
+          {
+            "match": "(?<=[A-Za-z0-9_])!",
+            "scope": "keyword.operator"
+          }
+        ]
+      },
+      {
+        "id": "punctuation",
+        "patterns": [
+          {
+            "match": "[(){}\\[\\]]",
+            "scope": "punctuation.bracket"
+          },
+          {
+            "match": "[:,]",
+            "scope": "punctuation.separator"
+          }
+        ]
+      }
+    ],
+    "snippets": [
+      {
+        "name": "alias",
+        "prefix": "alias",
+        "body": [
+          "alias ${1:name} ${2:effect} ${3:param} ?",
+          "${1:name} ${4:value}$0"
+        ],
+        "description": "An alias: a parametrized single effect. ? marks a hole filled at the use site, positionally. A hole left out omits the parameter."
+      },
+      {
+        "name": "cel-shading sub",
+        "prefix": "celshade",
+        "body": [
+          "sub celshade(edge: ${1:30%}) {",
+          "\tlayer edges mode sobel threshold \\$edge",
+          "\tlayer invert",
+          "\tlayer blur mode gaussian radius 8",
+          "}",
+          "celshade blend soft_light 60%$0"
+        ],
+        "description": "The cel-shading sub from the spec: edge detection + colour inversion + gaussian blur, blended back with soft_light. The first real use case for a sub."
+      },
+      {
+        "name": "layer line",
+        "prefix": "layer",
+        "body": [
+          "layer ${1:effect} ${2:param} ${3:value}${4: blend ${5:normal} ${6:100%}}$0"
+        ],
+        "description": "A layer line: layer <effect> <param> <value> ... [blend <blend> <opacity>]. The layer keyword is optional — a line starting with an effect name is a layer."
+      },
+      {
+        "name": "paren-form filter",
+        "prefix": "paren",
+        "body": [
+          "${1:effect}(${2:param}: ${3:value})${4: ${5:normal} ${6:50%}}$0"
+        ],
+        "description": "A parenthesised filter: effect(param: value, ...) with the blend after the closing paren. Pairs are name: value, separated by a comma, a newline, or both — never neither."
+      },
+      {
+        "name": "sub definition",
+        "prefix": "sub",
+        "body": [
+          "sub ${1:name}(${2:edge}: ${3:default}) {",
+          "\t${4:effect} ${5:param} \\$edge",
+          "}",
+          "${1:name}$0"
+        ],
+        "description": "A sub definition: a named group of filters with declared arguments, referenced in the body as $name. Arguments are optional by default; name! is required."
+      }
+    ]
   }
 }

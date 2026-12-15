@@ -1,44 +1,46 @@
 {
-  "gigglebitch bare-value": {
+  "alias": {
     "body": [
-      "mirror vertical"
+      "alias ${1:name} ${2:effect} ${3:param} ?",
+      "${1:name} ${4:value}$0"
     ],
-    "description": "single-slot effect filled positionally",
-    "prefix": "bare-value"
+    "description": "An alias: a parametrized single effect. ? marks a hole filled at the use site, positionally. A hole left out omits the parameter.",
+    "prefix": "alias"
   },
-  "gigglebitch definition": {
+  "cel-shading sub": {
     "body": [
-      "alias softblur blur mode gaussian radius ?"
+      "sub celshade(edge: ${1:30%}) {",
+      "\tlayer edges mode sobel threshold \\$edge",
+      "\tlayer invert",
+      "\tlayer blur mode gaussian radius 8",
+      "}",
+      "celshade blend soft_light 60%$0"
     ],
-    "description": "named definition: layer \u003ceffect\u003e as \u003cname\u003e, alias \u003cname\u003e \u003ceffect\u003e ... ?, sub \u003cname\u003e(args) { ... }",
-    "prefix": "definition"
+    "description": "The cel-shading sub from the spec: edge detection + colour inversion + gaussian blur, blended back with soft_light. The first real use case for a sub.",
+    "prefix": "celshade"
   },
-  "gigglebitch keyword-led": {
+  "layer line": {
     "body": [
-      "layer scanline bands 12 fade screen 80%"
+      "layer ${1:effect} ${2:param} ${3:value}${4: blend ${5:normal} ${6:100%}}$0"
     ],
-    "description": "keyword-led layer: layer \u003ceffect\u003e \u003cparam\u003e \u003cvalue\u003e ...",
-    "prefix": "keyword-led"
+    "description": "A layer line: layer <effect> <param> <value> ... [blend <blend> <opacity>]. The layer keyword is optional — a line starting with an effect name is a layer.",
+    "prefix": "layer"
   },
-  "gigglebitch paren": {
+  "paren-form filter": {
     "body": [
-      "blur(radius: 8) normal 50%"
+      "${1:effect}(${2:param}: ${3:value})${4: ${5:normal} ${6:50%}}$0"
     ],
-    "description": "paren form, layer keyword optional, may span lines",
+    "description": "A parenthesised filter: effect(param: value, ...) with the blend after the closing paren. Pairs are name: value, separated by a comma, a newline, or both — never neither.",
     "prefix": "paren"
   },
-  "gigglebitch reference": {
+  "sub definition": {
     "body": [
-      "use preset vhs_ghost"
+      "sub ${1:name}(${2:edge}: ${3:default}) {",
+      "\t${4:effect} ${5:param} \\$edge",
+      "}",
+      "${1:name}$0"
     ],
-    "description": "reference a named layer, alias, sub, or preset (use preset \u003cname\u003e); bare name also works",
-    "prefix": "reference"
-  },
-  "gigglebitch trailing-clause": {
-    "body": [
-      "fade screen 80%"
-    ],
-    "description": "trailing blend/fade clause: blend|fade \u003cblend\u003e [\u003copacity\u003e]; written synonym preserved",
-    "prefix": "trailing-clause"
+    "description": "A sub definition: a named group of filters with declared arguments, referenced in the body as $name. Arguments are optional by default; name! is required.",
+    "prefix": "sub"
   }
 }

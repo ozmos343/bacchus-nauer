@@ -36,8 +36,9 @@ echo '{"op":"diagnostics","input":"layer scanlien bands 12"}' | ./bacchus query 
 ```
 
 a language definition is one json declaration (spec §4). the generator
-produces python/js driver tables, cheat sheet, llm prompt, vscode
-grammar/snippets, registry payload, and copilot instructions into an
+produces python/js driver tables, cheat sheet, llm prompt + help
+topics, vscode grammar/snippets, registry payload, and copilot
+instructions into an
 output directory; consumers check those artifacts in and run the drift
 check in tests. editor services (continuations, docs-at-caret, nudging,
 diagnostics, rename) are pure functions in the go reference and in the

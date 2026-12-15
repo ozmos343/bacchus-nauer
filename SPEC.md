@@ -1747,15 +1747,47 @@ oz commissioned "do the consolidation fixes then build slice one"
   unversioned in the canonical dsl tree (vscode/ excluded from
   vendoring), so its wiring has no commit, only the declaration +
   tables commits in kinesys-service.
-- **llm prompt generated but not wired, both languages**: generated
-  prompt is thinner than the hand-built registry prompts (per-param
-  descriptions, rules blocks). artifacts landed + hash-pinned; wiring
-  waits on prompt-richness derivation.
-- **gigglebitch `primitives.json` still hand-maintained**: generated
-  registry payload is declaration-shaped, not consumer-shaped, so the
-  old cross-check tests were retargeted (guard primitives.json against
-  generated tables) rather than deleted. delete when primitives.json
-  itself becomes a generated artifact in consumer shape.
+- **llm prompts: gap closed 2026-12-15** (same hold, no prod
+  deploys). generator 0.3.0 renders the full prompt from the
+  declaration `prompt` section (§4.11): intro/guide/rules prose is
+  declaration-carried with vocabulary expansions, prim/slot/blend/
+  keyword descriptions render in full (no first-sentence truncation),
+  and `llm-help.json` carries the dsl_help topic lookup. both
+  builders serve the generated prompt + help topics; product policy
+  stayed host-side (gigglebitch layer budget/reply shape, kinesys
+  apply mode), live data is appended (custom palettes, system
+  strategies). content parity: gigglebitch hand prompt ~32.2k chars
+  → generated 32,054 (+ host policy); kinesys hand guide+prims
+  ~9.5k → generated 15,611 (syntax prose and guide both carried,
+  full prim descriptions/examples/defaults, enum/keyword name
+  lists) + live strategies + apply mode. deliberate drops:
+  none of substance — range strings normalize to the derived form
+  (`0 and up`, not `0.0 and up (no cap)`; degrees live in the slot
+  description), bool defaults spell `true`/`false`, section order
+  is enums → prims → keywords → rules. declaration hashes
+  gigglebitch `fcf7d562c3c6a128`, kinesys `1e8bc87ade2d652b`;
+  consumer artifacts restamped everywhere (tables, cheat sheets,
+  copilot, vscode grammars, ide tables).
+- **gigglebitch `primitives.json`: gap closed 2026-12-15.** the
+  registry payload is consumer-shaped via the declared projection
+  (§4.12) and lands as `primitives.json` in the engine package —
+  byte-identical payload to the hand file except range-string
+  normalization, `0.0`→`0` default spelling, and the stamp fields.
+  drift check covers it byte for byte (gigglebitch-core
+  `test_bacchus_drift.py`); the %/range cross-check tests in core
+  and api were deleted as tautologies (both sides generated from
+  one declaration), engine-signature checks kept. the untracked
+  repo-root copy in gigglebitch-api is deleted and both legacy
+  fallbacks dropped; the frontend test reads a checked-in generated
+  copy beside it via relative paths, hash-pinned to the ide tables
+  (clean-checkout run: 647 passed). bot vendored copy refreshed;
+  its cheat sheet stays hand (bot-specific sections the generated
+  sheet does not carry). remaining deviation: kinesys `GET /prims`
+  overlay (unit/range/default/duration phrasing) is still
+  hand presentation data in kinesys-service `server.py` — the
+  prompt examples/defaults moved to the declaration, the endpoint
+  overlay did not; a kinesys `registry` projection is the fix when
+  that endpoint is next touched.
 - **ide editor-services swap partial**: gigglebitch ide data source
   swapped, analysis still ide machinery; kinesys ts tables derived,
   analysis still dsl.ts. driver parity is fixture-proven; the swap is

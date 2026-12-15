@@ -160,15 +160,28 @@ same way — python canonical, js/ts ide — because editor services live in
 the browser and canonical validation lives in the service. any kit that
 is itself written in one of those languages and consumed by the other
 side as a copy re-creates the fork one level up. hence the central
-decision (§11, tacitus's call, oz can overrule):
+decisions (§11): declaration-as-data was tacitus's call; the kit's
+implementation language is oz's, and he overruled tacitus's first
+proposal mid-flight (2026-12-15) — recorded as declined in §11, not
+erased.
 
 **the declaration is data** — a typed, schema-validated registry document
-both python and ts consume — **plus a typescript reference implementation
-of the editor services** (they live in the browser), **generated python
-tables** for canonical parsers, and a **shared conformance-fixture corpus**
-(input text → expected parse/validate/completion results) that every
-implementation must pass. implementations stay replaceable; the
-declaration and the fixtures are the contract.
+— and **the core implementation is go**: schema validation, code
+generation, the reference implementation of editor services / slot
+analysis / diagnostics, and the conformance fixture runner. the go core
+generates per-language code: python tables + driver, javascript/
+typescript tables + driver, vscode grammar/snippets, cheat sheet, llm
+prompt, registry endpoint payload. a **driver** is generated declaration
+tables plus a small hand-written runtime in that language implementing
+the editor-services/validation algorithms against the declaration,
+fixture-verified against the go reference (§8). a **shared
+conformance-fixture corpus** (input text → expected parse/validate/
+completion results) is what every driver must pass. go is the compiler
+and the reference; drivers are replaceable; the declaration and the
+fixtures are the contract. this extends oz's standing direction — go
+daemons/backends/clis — to the kit itself: more of what we build in go,
+generating code for other languages where those languages are where the
+code has to run.
 
 ## 3. layer map
 
@@ -182,17 +195,19 @@ slice 1 is exactly two things, and the derivation machinery between them:
    against a versioned schema.
 2. **editor services** (§6): the tolerant, never-throwing analysis layer
    an ide needs — slot analysis at caret, docs-at-caret, number spans and
-   nudging, definition-graph navigation, diagnostics — implemented once
-   in typescript against the declaration.
-3. **derivation** (§5): generators that turn one declaration into parser
-   validation tables (python + ts), autocomplete model, docs data, cheat
+   nudging, definition-graph navigation, diagnostics — reference
+   implementation in the go core, python and js drivers generated +
+   fixture-verified against it (§6.7 for how this runs in the browser).
+3. **derivation** (§5): the go core's generators turn one declaration
+   into per-language tables + drivers (python, javascript/typescript),
+   autocomplete model, docs data, cheat
    sheet, llm prompt/help, vscode grammar + snippets, registry endpoint
    payload, copilot instructions. generated artifacts are checked in by
    the consuming project and stamped with the declaration hash; hand
    edits to generated files are a build error, not a workflow.
-4. **conformance fixtures** (§8): the corpus that proves the python and
-   ts sides agree, replacing cross-check tests between hand copies with
-   generation + fixtures.
+4. **conformance fixtures** (§8): the corpus that proves the go
+   reference and both drivers agree, replacing cross-check tests between
+   hand copies with generation + fixtures.
 
 slice 1 does not include a parser. both existing parsers keep parsing.
 what changes is where their vocabulary, ranges, docs, and editor behavior
@@ -265,10 +280,10 @@ contort, and contortion is how kits die.
   (this chunk is broken, the rest stands), not only reject; the registry
   (§4) describes a built-in layer, with user-extensible vocabulary named
   as a seam, not ruled out.
-- **a third implementation language.** declaration-as-data + fixtures
-  means a rust or go consumer is a generator target plus a fixture run,
-  not a rewrite of the kit. generators are therefore specified by their
-  output contract (§5), not by shared code.
+- **a third driver language.** declaration-as-data + fixtures means a
+  rust consumer is a new codegen target in the go core plus a fixture
+  run, not a rewrite of the kit. generators are therefore specified by
+  their output contract (§5), not by shared code with the reference.
 - **languages without an ide.** everything derived must be usable
   headless: validation tables, cheat sheet, and llm prompt have no
   browser dependency. editor services are one consumer of the
@@ -576,15 +591,15 @@ and flagged by hash mismatch, never merged.
 
 | derived artifact | format | gigglebitch landing | kinesys landing |
 |---|---|---|---|
-| python validation tables | generated `.py` module: slot specs, structured ranges, units, percent flags, enum sets, context legality | replaces `PARAM_RANGES`/`_PERCENT_ACCEPTING` in `dsl.py`; registry union-via-`inspect` becomes a build check | replaces parser module constants + service `PRIMS` table |
-| ts validation + completion model | generated `.ts` module: same tables, typed | replaces hand lists in the ide page parser | replaces `PRIM_NAMES`/`EASING_NAMES`/… in `dsl.ts`, `PRIMS` in `prims.ts` |
+| python driver | generated `.py` tables (slot specs, structured ranges, units, percent flags, enum sets, context legality) + small hand-written runtime (§6.7) | replaces `PARAM_RANGES`/`_PERCENT_ACCEPTING` in `dsl.py`; registry union-via-`inspect` becomes a build check | replaces parser module constants + service `PRIMS` table |
+| javascript/typescript driver | generated `.ts`/`.js` tables, same content typed, + small hand-written runtime (§6.7) | replaces hand lists in the ide page parser | replaces `PRIM_NAMES`/`EASING_NAMES`/… in `dsl.ts`, `PRIMS` in `prims.ts` |
 | registry endpoint payload | json, declaration projected for clients (custom catalog entries spliced per caller) | `GET /builder/primitives` | `GET /prims`, `GET /strategies` metadata |
 | cheat sheet | markdown, generated | `DSL-CHEAT-SHEET.md` — actually generated this time; the docstring becomes true | new; replaces hand grammar summaries |
 | llm prompt + help tool data | text blocks + lookup tables | `registry_prompt_text`, `tool_dsl_help` in `builder.py` | builder prompt grammar section in `pipeline/builder.py` |
 | vscode grammar | tmLanguage json | `gigglebitch-vscode` grammar | kinesys `.vsix` grammar (currently behind: no background/voices/output patterns) |
 | vscode snippets | snippets json | extension snippets | extension snippets (8, hand-maintained today) |
 | copilot instructions | markdown | `.github/copilot-instructions.md` where present | 67-line hand summary, generated instead |
-| docs-at-caret data | part of ts model: span→doc mapping tables | ide docs strip | playground docs |
+| docs-at-caret data | part of js driver tables: span→doc mapping | ide docs strip | playground docs |
 | conformance fixture expectations | §8 | both implementations run the corpus | both implementations run the corpus |
 
 rules:
@@ -598,24 +613,31 @@ rules:
   structured fields. the declaration contains no prose that duplicates
   a structured fact; `description`/`hint` are prose about meaning, not
   restatements of numbers.
-- **generators are specified by output contract**, so a future rust/go
-  target is a new generator against §4 + fixtures, not a port of the ts
-  reference (§3.4).
-- the ts reference implementation (§6) consumes the generated ts model;
-  it does not parse the declaration json at runtime in the browser
-  (decision, §11: generated tables keep the ide bundle static and the
-  hash stamp meaningful). the registry endpoint serves the projection
-  for clients that need live data (custom palettes, workspace
-  strategies).
+- **generators are specified by output contract**, so a future rust
+  target is a new codegen backend in the go core against §4 + fixtures,
+  not a port of a driver (§3.4).
+- drivers consume generated tables; neither driver parses the
+  declaration json at runtime (decision, §11: generated tables keep the
+  ide bundle static and the hash stamp meaningful). the registry
+  endpoint serves the projection for clients that need live data
+  (custom palettes, workspace strategies).
+- **driver runtimes are small and generic.** the hand-written part of a
+  driver implements the §6 algorithms once per language, against
+  whatever declaration tables it is handed; it contains no
+  language-specific vocabulary. if a driver runtime starts accumulating
+  per-language branches, that is the fork re-forming and a spec finding,
+  same as hook sprawl (§4.6).
 
 ## 6. editor services
 
-typescript reference implementation, consumed by both ides. services are
-pure functions over (declaration model, document text, caret/selection,
-host-supplied definition graph). no dom, no framework, no fetch: the ide
-owns rendering and transport; the kit owns analysis. that boundary is
-what makes the services testable by fixtures (§8) and reusable by a
-future non-browser editor.
+reference implementation in the go core; both ides consume the js driver
+(§6.7 weighs the alternatives). services are pure functions over
+(declaration model, document text, caret/selection, host-supplied
+definition graph). no dom, no framework, no fetch: the ide owns
+rendering and transport; the kit owns analysis. that boundary is what
+makes the services testable by fixtures (§8), portable across the go
+reference and both drivers, and reusable by a future non-browser
+editor.
 
 ### 6.1 tolerant scan contract
 
@@ -764,6 +786,52 @@ type Diagnostic = {
   `file:line:col: message` (kinesys) — one formatter, host supplies the
   prefix. never a traceback, never a bare exception string.
 
+### 6.7 how editor services run in the browser
+
+oz's ruling puts the reference implementation in go; the ides are in the
+browser. three ways to bridge that, weighed honestly:
+
+**(a) go core compiled to wasm.** one implementation, zero algorithmic
+drift, works offline once loaded. costs: a go wasm binary carries the
+runtime and gc — even a small program lands around 2mb uncompressed,
+roughly 600kb–1mb gzipped, before our code does anything; that is real
+weight on a phone ide, paid on first load and cache eviction. the
+js↔wasm boundary marshals strings/objects per call; editor services run
+per keystroke, so the api must be batched and the module kept resident,
+which is doable but is design constraint forever. debugging across the
+boundary is worse. tinygo shrinks the binary substantially but is a
+subset with its own compatibility risks; betting slice 1 on it trades a
+known cost for an unknown one.
+
+**(b) js driver implements the generic algorithms once.** generated
+tables carry everything language-specific; a small hand-written js
+runtime implements scan/slot/docs/nudge/diagnostics against those
+tables; conformance fixtures (§8) verify it against the go reference on
+every corpus case. costs: the algorithms exist twice (go reference, js
+runtime) — that is the honest price, and it is bounded, because the
+algorithm set is small and closed (§6.1–6.6) and both existing ides
+already prove these algorithms in js. benefits: bundle stays small,
+latency is zero, offline is trivial, debugging is native. drift risk is
+real but it is exactly what fixtures exist to catch, mechanically, in
+ci, before a consumer ships.
+
+**(c) service call to a go daemon.** always current, no bundle cost.
+dead on arrival for the interactive services: completion, docs-at-caret,
+and nudging are per-keystroke and must be synchronous and offline-capable
+— the gigglebitch ide already treats its validate call as debounced
+enhancement with local fallback, which is the right shape for
+validation and the wrong shape for typing. a daemon remains the right
+home for validate/dry-run (§7), where it already lives.
+
+**recommendation (tacitus's, under oz's go ruling): (b) for slice 1.**
+the js driver is not a fork of the kit; it is a generated-tables
+consumer with a generic runtime, held honest by fixtures against the go
+reference. wasm (a) stays a later option with a concrete trigger: if
+fixtures start catching driver drift regularly, or the js runtime grows
+per-language branches (§5), the second implementation has stopped paying
+for itself and wasm's bundle cost becomes the cheaper option. that
+decision gets made from fixture evidence, not taste.
+
 ## 7. validate contract and serializer contract
 
 ### 7.1 validate endpoint
@@ -835,7 +903,7 @@ interface, kit-owned reporting.
 
 the contract that stops drift one level up. a fixture corpus, owned by
 bacchus-nauer, consumed by every implementation (python tables + host
-parser, ts reference, future targets).
+parser, go reference, future targets).
 
 ### 8.1 format
 
@@ -877,9 +945,11 @@ name → edit set), `namespace` (resolution outcomes, §10).
 
 ### 8.2 who runs them, what passing means
 
-- bacchus-nauer's own ci runs the ts reference against the full corpus.
+- bacchus-nauer's own ci runs the go reference and both drivers
+  (python, js) against the full corpus; a driver that disagrees with
+  the reference fails here first, before any consumer sees it.
 - each consuming repo runs the corpus subset for its language against
-  its python implementation and its ide build, in its own ci. a fixture
+  its python driver + host parser and its ide build, in its own ci. a fixture
   failure in a consumer is a consumer bug or a spec change — never a
   fixture to quietly edit. fixture changes land in bacchus-nauer with a
   spec amendment note (§11) and propagate by version bump.
@@ -896,10 +966,11 @@ name → edit set), `namespace` (resolution outcomes, §10).
 
 ## 9. slice 1 scope, non-goals, build order
 
-**in scope:** declaration schema + validator; generators (§5 table);
-ts editor services (§6); diagnostics model; validate contract shape;
-fixture corpus + runners; migration of gigglebitch registry and kinesys
-prims (§10).
+**in scope:** go core with declaration schema + validator, code
+generators (§5 table), reference editor services (§6), fixture runner;
+python and js drivers; diagnostics model; validate contract shape;
+fixture corpus; migration of gigglebitch registry and kinesys prims
+(§10).
 
 **explicit non-goals for slice 1:**
 
@@ -922,14 +993,16 @@ prims (§10).
 **build order** (each step independently useful, each lands with
 fixtures):
 
-1. schema + declaration validator + gigglebitch declaration migrated
-   from `primitives.json` (structured ranges throughout).
-2. python + ts table generators; gigglebitch parser and ide consume
-   generated tables; `PARAM_RANGES`/`_PERCENT_ACCEPTING` deleted.
+1. go core skeleton: schema + declaration validator + gigglebitch
+   declaration migrated from `primitives.json` (structured ranges
+   throughout).
+2. python + js codegen and driver runtimes; gigglebitch parser and ide
+   consume generated tables; `PARAM_RANGES`/`_PERCENT_ACCEPTING`
+   deleted.
 3. cheat-sheet + llm-prompt + registry-payload generators; static cheat
    sheet replaced by generated, docstring made true.
-4. ts editor services against the generated model; gigglebitch ide
-   slot analysis/docs/nudging swapped to kit services behind fixtures.
+4. go reference editor services + js driver parity behind fixtures;
+   gigglebitch ide slot analysis/docs/nudging swapped to the js driver.
 5. kinesys declaration (prims from `prims.ts` shape, easings
    single-sourced, contexts declared); generators land in python
    package, service, and playground; six vocabulary copies collapse to
@@ -979,8 +1052,8 @@ asserted, **without changing either language's surface**:
 
 **both:**
 
-- fixture corpus (§8) runs in both repos' ci against python and ts
-  implementations; round-trip identity holds on all valid fixtures.
+- fixture corpus (§8) runs in both repos' ci against the go reference
+  and both drivers; round-trip identity holds on all valid fixtures.
 - no surface syntax change: every existing example/preset/strategy file
   parses and validates identically before and after migration, proven
   by running the existing suites, not by inspection.
@@ -1000,17 +1073,36 @@ slice 1 step 2 (§9) makes them load-bearing.
   rename; nothing depends on it. *(oz, by typo; tacitus, by keeping it)*
 - **slice 1 = registry + editor services.** not a parser, not a grammar
   notation. *(oz, 2026-12-15 tap)*
+- **kit language: go core + codegen + python/js drivers.** the core
+  implementation is go — schema validation, code generation, reference
+  editor services, fixture runner — generating per-language code
+  (python tables + driver, javascript/typescript tables + driver,
+  vscode grammar/snippets, cheat sheet, llm prompt, registry payload).
+  drivers are generated tables plus a small generic runtime,
+  fixture-verified against the go reference. extends oz's standing
+  more-go direction (go daemons/backends/clis) to the kit itself.
+  *(oz's call, 2026-12-15 ~15:32 cst, overruling tacitus — see declined
+  below)*
+- **declined: typescript reference implementation.** tacitus's original
+  proposal — ts reference editor services, generated python tables —
+  overruled by oz in favor of the go core above. recorded as declined,
+  not erased: the reasoning (editor services live in the browser) is
+  answered by the js driver + fixtures (§6.7), and if driver drift ever
+  makes wasm or a ts reference attractive again, this entry is where
+  that conversation resumes. *(tacitus proposed, oz declined)*
 - **declaration-as-data.** the vocabulary declaration is a typed,
-  schema-validated json document both python and ts consume; generated
-  tables for canonical parsers; typescript reference implementation of
-  editor services; shared conformance fixtures as the anti-drift
+  schema-validated json document; drivers consume generated tables
+  derived from it; shared conformance fixtures are the anti-drift
   contract. rationale: both languages forked python-canonical + js-ide;
-  a kit written in one and copied to the other re-creates the fork one
-  level up. implementations replaceable, declaration + fixtures are the
-  contract. *(tacitus's call, oz can overrule)*
+  a kit whose vocabulary lived in one implementation and was copied to
+  the other would re-create the fork one level up. implementations
+  replaceable, declaration + fixtures are the contract. *(tacitus's
+  call, stands under oz's go ruling)*
 - **generated tables, not runtime declaration parsing in the browser.**
-  the ide consumes generated ts; the registry endpoint serves live
-  projections. *(tacitus)*
+  the ide consumes the generated js driver; the registry endpoint
+  serves live projections. *(tacitus)*
+- **browser execution: js driver for slice 1, wasm as evidenced later
+  option** (§6.7). *(tacitus's recommendation under oz's go ruling)*
 - **json declaration format.** both existing registries and both
   consumer languages already speak it. a typed authoring layer may
   generate the document later. *(tacitus)*
@@ -1031,13 +1123,22 @@ slice 1 step 2 (§9) makes them load-bearing.
   time**, per standing rules (every project a repo from the start, new
   public repo evaluated for the discord git feed same session).
   *(oz, standing rules 2026-12-10 and 2026-12-15)*
+- **language preferences around the kit.** oz personally likes ruby and
+  javascript (scripts default ruby/js), perl is "also pretty cool",
+  python is his least liked — nothing wrong with it, just preference.
+  implications: the python driver exists because gigglebitch/kinesys
+  canonical parsers are python — maintenance reality, not preference;
+  new scripting/tooling around the kit defaults ruby/js/go, not python,
+  where the ecosystem does not force python; a ruby driver is the
+  natural third-driver candidate and a good generality test for the
+  codegen — later slice, not slice-1 scope creep. *(oz, 2026-12-15)*
 
 ### 11.2 open questions
 
-- **declaration-as-data vs a ts-first kit with generated python** — the
-  §11.1 decision is tacitus's; if oz wants the kit itself to be a
-  typescript library that emits python, say so before build step 2.
-  *(oz's call)*
+- **browser execution confirmation** — §6.7 recommends the js driver
+  for slice 1 with wasm triggered by fixture-evidenced drift. if oz
+  wants wasm from the start despite bundle cost, that changes build
+  step 4. *(oz's call, tacitus recommendation recorded)*
 - **where declarations live**: in bacchus-nauer (one repo, both
   languages' declarations) or in each language's repo (kit ships schema
   + generators + fixtures only)? spec lean: language repos own their
@@ -1045,12 +1146,12 @@ slice 1 step 2 (§9) makes them load-bearing.
   and the fixture corpus references declarations by hash. fixtures
   living apart from declarations is the friction; unresolved.
   *(oz's call, tacitus lean recorded)*
-- **package distribution**: how consumers get generators/services —
-  vendored generated artifacts only, npm package, git submodule, or
-  copy-with-hash-stamp? slice 1 can start with generated artifacts
-  checked in and generators run from a sibling checkout; that will not
-  survive a third consumer. *(tacitus to propose during build step 1,
-  oz to rule)*
+- **package distribution**: how consumers get the go core and drivers —
+  go binary release, `go run` from a sibling checkout, vendored
+  generated artifacts only, npm package for the js driver? slice 1 can
+  start with generated artifacts checked in and the core run from a
+  sibling checkout; that will not survive a third consumer. *(tacitus
+  to propose during build step 1, oz to rule)*
 - **did-you-mean algorithm**: difflib-style vs damerau-levenshtein,
   threshold value. fixtures settle it; someone has to write the first
   fixtures from both suites and see where they disagree. *(tacitus,
@@ -1069,3 +1170,99 @@ slice 1 step 2 (§9) makes them load-bearing.
   what-arrives-first question remains oz's to answer in its own time,
   and layer 5 design waits for it. *(oz's call, explicitly not rushed
   by this spec)*
+
+## 12. consolidation roadmap for the existing dsls
+
+oz, same conversation as the go ruling: "we need to go through and
+consolidate everything for the other DSLs and make sure they all make
+sense and don't have all the unnecessary duplication." this section
+sequences that work against slice 1. the rule: **consolidate by hand
+only what the kit will not replace; anything whose consolidated shape
+the kit will generate waits for the kit**, or we pay for the same
+consolidation twice — once into a hand shape, once into the generated
+shape. this task specs the roadmap; it does not start the consolidation.
+
+### 12.1 do-now class: kit-independent, safe immediately
+
+none of these depend on bacchus-nauer existing, and none of their fixes
+get thrown away when slice 1 lands:
+
+- **kinesys namespace bug** (three sites testing literal `"handle"`,
+  §2.2): `use "@oz/the slam"` silently resolving unqualified is a live
+  correctness bug, not duplication. fix now, by hand, in all three
+  sites; slice 1 later pins the behavior with fixtures (§10) so it
+  cannot regress. waiting for the kit to fix a silent mis-resolution
+  would be exactly backwards.
+- **easings drift, 5 vs 10** (§2.2): decide which list is true — that
+  is a language decision only oz/the renderer can make, and the kit
+  cannot make it either; it can only single-source the answer. decide
+  now, align the hand lists now, single-sourcing arrives with §10.
+- **hand-synced vendored dsl copy in kinesys-service** (§2.2): currently
+  byte-identical, nothing enforces it. add the enforcement now — a
+  sync script plus a ci diff check, or a documented copy step with a
+  hash check — whichever is smallest. slice 1 replaces the copy with
+  generated artifacts; until then, "currently in sync" should be a
+  checked fact, not a memory.
+- **gigglebitch cheat-sheet docstring** claiming generation that does
+  not happen (§2.1): fix the docstring now to say the file is static
+  and hand-maintained until bacchus-nauer generates it. one line, and
+  it stops the next reader trusting a guard that does not exist. the
+  generated cheat sheet itself is kit-dependent (§12.2).
+- **stale spec numbers**: kinesys spec cli section claiming 61 tests
+  against 127 actual, v0.2 references where v0.3 shipped, gigglebitch
+  spec location drift. correct the records now; stale numbers are how
+  audits waste their first hour. (this spec's §2 is the corrected
+  baseline as of 2026-12-15.)
+- **vscode grammars behind both languages** (kinesys grammar missing
+  background/voices/output; gigglebitch extension deferred items):
+  hand-update now only if someone is actively editing those files in
+  vscode and hitting the gaps; otherwise this is the one do-now item
+  that may rationally wait, because generated grammars are a slice-1
+  derivation (§5) and hand tmLanguage work is precisely what generation
+  replaces. judgment call per language, recorded either way.
+
+### 12.2 kit-dependent class: waits for slice 1
+
+hand-consolidating any of these now builds a shape the kit then
+replaces:
+
+- **registry single-sourcing** (gigglebitch core/api duplicate +
+  `PARAM_RANGES` re-declaration; kinesys six vocabulary copies):
+  this *is* slice 1 (§9 steps 1–2, 5). a hand-merged registry in the
+  meantime would be a seventh shape.
+- **retiring the python/js parser forks** (gigglebitch ide parser,
+  kinesys `dsl.ts`): slice 1 does not retire the parsers (§9 non-goals)
+  but collapses their vocabulary/editor layers onto generated tables +
+  drivers. parser-level unification, if ever, is a later-layer
+  decision made with fixture evidence about where the forks actually
+  disagree.
+- **generated cheat sheet, llm prompt, vscode grammar/snippets,
+  copilot instructions** (§5): all derivation outputs. hand-polishing
+  the static versions beyond the §12.1 docstring fix is waste.
+- **serializer + did-you-mean parity** (kinesys python lacks both,
+  §2.2): the kit contract (§6.6, §7.3) defines the target; closing the
+  gap is migration work under §10, possibly as a declared deviation
+  (§11.2). hand-porting ts behavior into python before the contract
+  and fixtures exist risks porting the wrong half.
+- **context-legality tables, namespace resolution tables**: generated
+  from declaration (§4.5, §4.8). the §12.1 bug fix is hand work; the
+  tables that make the bug class impossible are kit work.
+
+### 12.3 sequence
+
+1. **now, independent**: namespace bug fix, easings truth decision,
+   vendored-copy enforcement, cheat-sheet docstring, stale numbers.
+   small, separate commits in their own repos, each verified.
+2. **slice 1 build** (§9 order): gigglebitch declaration → codegen +
+   drivers → derivation artifacts → editor services parity → kinesys
+   declaration → vscode generation → fixture consolidation.
+3. **after slice 1 acceptance** (§10): delete what generation replaced
+   (cross-check tests, hand lists, static cheat sheet), then re-audit
+   both languages for the next duplication layer — parser forks,
+   builder prompts, service tables — with the same method as §2:
+   read code, count copies, sequence by what the next kit layer
+   replaces.
+
+the consolidation is done when a vocabulary change is a one-line
+declaration edit plus regeneration, in both languages, proven by
+fixtures — not when the copies merely agree today.

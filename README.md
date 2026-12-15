@@ -12,7 +12,10 @@ declared in three to six places, and the copies are already drifting.
 bacchus-nauer is the extraction: declare the vocabulary once, as data, and
 derive everything else from that one declaration.
 
-slice 1 is registry + editor services only. the full design, the audit
+the core is go (oz's call): schema validation, code generation, and the
+reference implementation, generating python and javascript drivers that
+are fixture-verified against it. slice 1 is registry + editor services
+only. the full design, the audit
 evidence behind it, the layer map for what comes later, and the migration
 proof that defines "done" are in [SPEC.md](SPEC.md).
 

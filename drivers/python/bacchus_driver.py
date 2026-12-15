@@ -432,7 +432,7 @@ def continuations(tables, text, caret):
             ex = example_value(s)
             if ex:
                 return [{"kind": "value", "name": "e.g. " + ex,
-                         "insertText": ex + " ",
+                         "matchText": ex, "insertText": ex + " ",
                          "docs": numeric_hint(tables, s)}]
             return [{"kind": "literal", "name": s["type"], "insertText": "",
                      "docs": slot_doc(tables, prim, s)}]

@@ -42,6 +42,7 @@ type Continuation struct {
 	Docs       string `json:"docs,omitempty"`
 	Advanced   bool   `json:"advanced,omitempty"`
 	Reopen     bool   `json:"reopen,omitempty"`
+	MatchText  string `json:"matchText,omitempty"`
 }
 
 type Definition struct {
@@ -419,7 +420,8 @@ func Continuations(d *decl.Declaration, text string, caret int) []Continuation {
 			}
 			if ex := ExampleValue(s); ex != "" {
 				return []Continuation{{Kind: "value", Name: "e.g. " + ex,
-					InsertText: ex + " ", Docs: NumericHint(d, s)}}
+					MatchText: ex, InsertText: ex + " ",
+					Docs: NumericHint(d, s)}}
 			}
 			return []Continuation{{Kind: "literal", Name: s.Type,
 				Docs: slotDoc(d, prim, s)}}

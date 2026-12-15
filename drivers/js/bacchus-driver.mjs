@@ -363,8 +363,8 @@ export function continuations(tables, text, caret) {
                                                insertText: v + " ", docs: "" }));
       const ex = exampleValue(s);
       if (ex)
-        return [{ kind: "value", name: "e.g. " + ex, insertText: ex + " ",
-                  docs: numericHint(tables, s) }];
+        return [{ kind: "value", name: "e.g. " + ex, matchText: ex,
+                  insertText: ex + " ", docs: numericHint(tables, s) }];
       return [{ kind: "literal", name: s.type, insertText: "",
                 docs: slotDoc(tables, prim, s) }];
     };

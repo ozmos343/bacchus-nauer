@@ -2556,3 +2556,14 @@ in consumers.
   unversioned canonical (vendored tree excludes `vscode/`).
 - canonical flips (kinesys-service deploy, ide prod) are oz's
   call, not this slice.
+
+slice 2 preview browser smoke, 2026-12-15 21:38–21:40 cst,
+https://kinesys-efy4wxul6-ozmos.vercel.app/playground, real
+browser: all checks pass. renders + pill; clause continuations
+after `opacity: 0 -> 1, s` offer stagger/start/swap-at/stretch/
+snap, snap accepts clean; bare ease-in-cubic in `ease-`
+completions; correction ease-out-bak→ease-out-back; clause
+number stepping stagger 1/8→1/4, hold 0.35s→0.36s, offset
+50%→51% written-form preserved; pivot prefix completion inserts
+`pivot (50%, 50%)` placeholder-selected; seven-easing regression
+exact. canonical flips oz's call.

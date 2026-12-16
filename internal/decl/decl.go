@@ -21,6 +21,7 @@ type Declaration struct {
 	Bacchus         int                `json:"bacchus"`
 	Language        Language           `json:"language"`
 	Vocabulary      Vocabulary         `json:"vocabulary"`
+	Clauses         []Clause           `json:"clauses,omitempty"`
 	Keywords        []Keyword          `json:"keywords,omitempty"`
 	Contexts        map[string]Context `json:"contexts,omitempty"`
 	StatementShapes []Shape            `json:"statementShapes,omitempty"`
@@ -50,12 +51,67 @@ type Vocabulary struct {
 }
 
 type Prim struct {
-	Name         string   `json:"name"`
-	Description  string   `json:"description"`
-	Aliases      []string `json:"aliases,omitempty"`
-	Contexts     []string `json:"contexts,omitempty"`
-	ValueGrammar string   `json:"valueGrammar,omitempty"`
-	Slots        []Slot   `json:"slots,omitempty"`
+	Name         string     `json:"name"`
+	Description  string     `json:"description"`
+	Aliases      []string   `json:"aliases,omitempty"`
+	Contexts     []string   `json:"contexts,omitempty"`
+	ValueGrammar string     `json:"valueGrammar,omitempty"`
+	Value        *ValueSpec `json:"value,omitempty"`
+	Clauses      []string   `json:"clauses,omitempty"`
+	Slots        []Slot     `json:"slots,omitempty"`
+}
+
+// Clause is a named, typed, optionally-led unit of surface syntax
+// attaching to a statement shape or a prim (spec §16.2). declared
+// once at top level, referenced by id from shapes and prims, so a
+// clause shared by every prim is declared once, not copied per prim.
+type Clause struct {
+	ID          string     `json:"id"`
+	Name        string     `json:"name"`
+	Description string     `json:"description"`
+	Example     string     `json:"example"`
+	Lead        []string   `json:"lead,omitempty"`
+	Value       *ValueSpec `json:"value,omitempty"`
+	Cardinality string     `json:"cardinality,omitempty"` // optional (default) | required | repeatable | one-or-more
+	Position    string     `json:"position,omitempty"`    // trailing (default) | prefix | value
+	Contexts    []string   `json:"contexts,omitempty"`
+	Prims       []string   `json:"prims,omitempty"`
+}
+
+// ValueSpec is the typed grammar of one clause value or one prim
+// value (spec §16.3). kinds are deliberately small and closed; a
+// new kind is a schema conversation, not an escape hatch.
+type ValueSpec struct {
+	Kind         string          `json:"kind"`
+	Name         string          `json:"name,omitempty"`
+	Description  string          `json:"description,omitempty"`
+	Example      string          `json:"example,omitempty"`
+	Lead         []string        `json:"lead,omitempty"`
+	Type         string          `json:"type,omitempty"` // scalar: slot type (§4.3)
+	Unit         string          `json:"unit,omitempty"`
+	Units        []string        `json:"units,omitempty"` // scalar: any of these units (coord components)
+	Range        *Range          `json:"range,omitempty"`
+	Percent      bool            `json:"percent,omitempty"`
+	Step         *float64        `json:"step,omitempty"`
+	Default      json.RawMessage `json:"default,omitempty"`
+	Values       []string        `json:"values,omitempty"`
+	ValuesRef    string          `json:"valuesRef,omitempty"`
+	Bare         bool            `json:"bare,omitempty"` // enum/string value may stand without a lead/quote
+	Scalar       *ValueSpec      `json:"scalar,omitempty"`
+	Components   []ValueSpec     `json:"components,omitempty"`   // coord-pair: exactly two scalars
+	Axes         []string        `json:"axes,omitempty"`         // axis-ranges
+	Parts        []ValuePart     `json:"parts,omitempty"`        // sequence
+	Alternatives []ValueSpec     `json:"alternatives,omitempty"` // alternatives
+}
+
+// ValuePart is one part of a sequence value spec: a literal word
+// (optionally followed by one of Choices, itself optional) or a
+// nested value spec. Optional parts may be omitted whole.
+type ValuePart struct {
+	Literal  string     `json:"literal,omitempty"`
+	Choices  []string   `json:"choices,omitempty"`
+	Value    *ValueSpec `json:"value,omitempty"`
+	Optional bool       `json:"optional,omitempty"`
 }
 
 type Slot struct {
@@ -114,10 +170,26 @@ type Shape struct {
 	ID          string   `json:"id"`
 	Spelling    Spelling `json:"spelling"`
 	Binds       string   `json:"binds,omitempty"`
+	Binding     *Binding `json:"binding,omitempty"`
+	Clauses     []string `json:"clauses,omitempty"`
+	ClauseOrder string   `json:"clauseOrder,omitempty"` // any | declared
 	Contexts    []string `json:"contexts,omitempty"`
 	Trailing    []string `json:"trailing,omitempty"`
 	SameModelAs string   `json:"sameModelAs,omitempty"`
 	Docs        ShapeDoc `json:"docs,omitempty"`
+}
+
+// Binding declares what a statement shape binds (spec §16.5): the
+// definition kind, how its name is spelled and where, its scope and
+// ordering, and which surface forms reference it. it supersedes the
+// legacy binds string when both are present.
+type Binding struct {
+	Kind         string   `json:"kind"`
+	NameForm     string   `json:"nameForm,omitempty"`     // quoted | bare | sigil
+	NamePosition string   `json:"namePosition,omitempty"` // after-keyword | name-first | after-as
+	Scope        string   `json:"scope,omitempty"`        // file | body | block
+	Order        string   `json:"order,omitempty"`        // define-before-use | forward-refs
+	ReferencedBy []string `json:"referencedBy,omitempty"`
 }
 
 type Spelling struct {
@@ -351,6 +423,7 @@ func (d *Declaration) Check() []string {
 			}
 		}
 	}
+	d.checkClauses(add, seen)
 	for kind, entries := range d.Vocabulary.Enums {
 		seenE := map[string]bool{}
 		for _, e := range entries {
@@ -467,7 +540,8 @@ func (d *Declaration) Check() []string {
 				}
 				switch {
 				case src == "prims" || src == "keywords" || src == "slots" ||
-					src == "slotValues" || src == "booleans" || src == "enums":
+					src == "slotValues" || src == "booleans" || src == "enums" ||
+					src == "clauses":
 				case strings.HasPrefix(src, "enums:"):
 					if _, ok := d.Vocabulary.Enums[strings.TrimPrefix(src, "enums:")]; !ok {
 						add("%s: vocabulary %q is not a declared enums kind", where, src)
@@ -585,7 +659,8 @@ func (d *Declaration) Check() []string {
 		keys := map[string]string{
 			"generated_from": "stamp", "declaration_hash": "stamp",
 			"language": "stamp", "hash": "stamp",
-			"primCount": "stamp", "hookCount": "stamp"}
+			"primCount": "stamp", "hookCount": "stamp",
+			"clauses": "clause projection"}
 		claim := func(key, where string) {
 			if key == "" {
 				return

@@ -285,6 +285,19 @@ func Continuations(d *decl.Declaration, text string, caret int) []Continuation {
 	var out []Continuation
 	addPrims := func() {
 		for _, p := range d.Vocabulary.Prims {
+			if p.Value != nil {
+				// clause-shaped prim: composite insert is the
+				// declared value example, never a slot name (§16)
+				ex := primValueExample(&p)
+				insert := p.Name + ": " + ex
+				c := Continuation{Kind: "prim", Name: p.Name,
+					InsertText: insert, Docs: p.Description}
+				if ex != "" {
+					c.SelectSpan = [2]int{len(p.Name) + 2, len(insert)}
+				}
+				out = append(out, c)
+				continue
+			}
 			var first *decl.Slot
 			for i := range p.Slots {
 				if len(p.Slots[i].Default) > 0 && string(p.Slots[i].Default) != "null" {
@@ -400,6 +413,9 @@ func Continuations(d *decl.Declaration, text string, caret int) []Continuation {
 		}
 	}
 	if prim != nil {
+		if len(d.Clauses) > 0 && prim.Value != nil {
+			return clauseContinuations(d, before, prim)
+		}
 		slotItemsFor := func(s decl.Slot) []Continuation {
 			if vals := d.SlotValues(s); len(vals) > 0 {
 				kind := "enum"
@@ -539,6 +555,11 @@ func DocsAtCaret(d *decl.Declaration, text string, caret int) map[string]any {
 			return map[string]any{"found": true, "kind": "blend", "name": name,
 				"label": "blend " + name, "docs": e.Description,
 				"listKind": "blends", "list": EnumList(d, "blends", name)}
+		}
+	}
+	if len(d.Clauses) > 0 {
+		if out, ok := clauseDocsAtCaret(d, lineTokens(toks, tok.Line), tok); ok {
+			return out
 		}
 	}
 	kwName := name
@@ -688,7 +709,12 @@ func Diagnostics(d *decl.Declaration, text string) []Diagnostic {
 				}
 			}
 		}
-		if prim != nil {
+		if prim != nil && len(d.Clauses) > 0 && prim.Value != nil {
+			// clause-shaped surface: slots are internal model
+			// fields, not dsl tokens, so slot-name diagnostics
+			// do not apply; clause diagnostics do (§16)
+			diags = append(diags, clauseDiagnostics(d, lt)...)
+		} else if prim != nil {
 			slotByName := map[string]decl.Slot{}
 			for _, s := range prim.Slots {
 				slotByName[s.Name] = s
@@ -863,6 +889,31 @@ func Nudge(d *decl.Declaration, text string, caret, direction int, coarse bool) 
 		}
 		opts.Range = &[2]*float64{lo, hi}
 	}
+	// clause numbers step and clamp by their declared scalar spec
+	// (§16.3): stagger 35% -> 36%, clamped at 100%; hold/offset/
+	// pivot numbers likewise. written form still rules the step.
+	if len(d.Clauses) > 0 {
+		if scalar := clauseScalarAt(d, lineTokens(Scan(d, text), line), start); scalar != nil {
+			if scalar.Step != nil && span["fraction"] != true &&
+				span["form"] == "decimal" && span["decimals"] == 0 {
+				opts.IntStep = scalar.Step
+			}
+			if scalar.Range != nil {
+				lo, hi := scalar.Range.Min, scalar.Range.Max
+				if span["unit"] == "%" && scalar.Percent {
+					if lo != nil {
+						l := *lo * 100
+						lo = &l
+					}
+					if hi != nil {
+						h := *hi * 100
+						hi = &h
+					}
+				}
+				opts.Range = &[2]*float64{lo, hi}
+			}
+		}
+	}
 	repl := StepNumberText(span["text"].(string), direction, opts)
 	if repl == "" {
 		// fixture contract: a clamped nudge reports found, unchanged
@@ -971,6 +1022,11 @@ func Query(d *decl.Declaration, q map[string]any) map[string]any {
 					cands = append(cands, cs)
 				}
 			}
+		}
+		if len(cands) == 0 {
+			// no host candidates: derive from the declaration —
+			// clause leads, bare enum values, prims, keywords
+			cands = correctionCandidates(d)
 		}
 		return map[string]any{"suggestion": Correction(name, cands)}
 	case "rename":

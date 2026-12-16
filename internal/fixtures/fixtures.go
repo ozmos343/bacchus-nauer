@@ -149,6 +149,9 @@ func check(tc Case, got map[string]any) string {
 			return fmt.Sprintf("docs %q does not contain %q", docs, v)
 		}
 	}
+	if v, ok := exp["suggestion"]; ok && got["suggestion"] != v {
+		return fmt.Sprintf("suggestion=%v want %v", got["suggestion"], v)
+	}
 	if v, ok := exp["found"]; ok && got["found"] != v {
 		return fmt.Sprintf("found=%v want %v", got["found"], v)
 	}

@@ -31,11 +31,29 @@ func SlotDocs(d *decl.Declaration, primName, slotName string) string {
 	return ""
 }
 
-// PrimArgs returns the argument reference list for a prim.
+// PrimArgs returns the argument reference list for a prim. a
+// clause-shaped prim lists its value and clauses — the surface
+// vocabulary — not its internal slot names (§16).
 func PrimArgs(d *decl.Declaration, primName string) []map[string]any {
 	p := d.PrimByName(primName)
 	if p == nil {
 		return nil
+	}
+	if p.Value != nil && len(d.Clauses) > 0 {
+		desc := d.RenderValueSpec(p.Value)
+		if p.Value.Example != "" {
+			desc += " — e.g. " + p.Value.Example
+		}
+		out := []map[string]any{{"name": "value", "desc": desc}}
+		for _, c := range prefixClauses(d, p) {
+			out = append(out, map[string]any{"name": c.ID,
+				"desc": c.PositionOrDefault() + " clause: " + d.ClauseDoc(c)})
+		}
+		for _, c := range trailingClauses(d, p) {
+			out = append(out, map[string]any{"name": c.ID,
+				"desc": c.PositionOrDefault() + " clause: " + d.ClauseDoc(c)})
+		}
+		return out
 	}
 	var out []map[string]any
 	for _, s := range p.Slots {

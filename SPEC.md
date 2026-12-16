@@ -1788,10 +1788,66 @@ oz commissioned "do the consolidation fixes then build slice one"
   prompt examples/defaults moved to the declaration, the endpoint
   overlay did not; a kinesys `registry` projection is the fix when
   that endpoint is next touched.
-- **ide editor-services swap partial**: gigglebitch ide data source
-  swapped, analysis still ide machinery; kinesys ts tables derived,
-  analysis still dsl.ts. driver parity is fixture-proven; the swap is
-  ui-integration work needing browser verification.
+- **ide editor-services swap: gap closed 2026-12-15** (same hold;
+  preview/dev deploys only, no prod, no canonical flips). the
+  generic driver was extended first, identically in go reference,
+  js, and python, with no declaration change (hashes unchanged):
+  composite continuations (prim/slot inserts with example value
+  selected, keyword reopen flags, defined names by kind, blend →
+  opacity offer, `<keyword>_mode` suffix-slot resolution,
+  `matchText` prefix matching), structured docs-at-caret
+  (label/list/listKind, prim arg lists, blend enum lists, slot
+  docs, value-token → slot resolution, paren/`$` keyword mapping),
+  `numberSpanAt` (exact rational, percent points, fraction step
+  unit, string/comment/regex/hex exclusion, range-token both-ends),
+  `stepNumberText` with host policy options (fixed vs written
+  decimal precision, percent points, remembered fraction unit,
+  reduce/integer fractions, range clamp), name-position graph
+  (`nameUses`, rename restricted to name positions, name-first
+  definitions), and did-you-mean `correction` (damerau–levenshtein,
+  unique best). fixtures stayed 62 × 3 green (gigglebitch 28,
+  kinesys 34); go tests pass; new ops parity-probed identical
+  across the three implementations.
+  gigglebitch ide swapped: slot continuations, docs-at-caret
+  content, number stepping/spans, rename/find-uses/go-to-definition
+  run the driver against the generated tables; old analysis
+  machinery deleted (`isNameUse`, stepping arithmetic, number
+  scan, offer generation, param/args/blend formatting). frontend
+  tests 647 → 654 with driver call-counter pinning. line-start
+  completion now also offers prims (bare effect lines are valid).
+  kinesys ide swapped: correction, number span, and stepping
+  arithmetic run the driver; ts `editDistance`/`spanFromParts`/
+  `decimalText` deleted; span parity probed 431/431 carets against
+  the old lexer span before the swap; typecheck green, probe tests
+  17. preview deploys (deployment protection on, authed curl):
+  gigglebitch `gigglebitch-fm8pkqj4o-ozmos.vercel.app` — generated
+  tables serve with hash stamp `fcf7d562c3c6a128`, served driver
+  byte-identical to the repo driver, node smoke of
+  continuations/docs/nudge/rename against the served files;
+  kinesys `kinesys-1aymb5t0t-ozmos.vercel.app` — playground bundle
+  byte-identical to the local build, declaration hash
+  `9edc2e1ab34105e4` in bundle. vercel rewrites do not shadow
+  filesystem assets (proven on preview). both previews carry a
+  hostname-gated `preview — under development` pill, bottom-right,
+  absent on canonical domains. real-browser smoke is still owed
+  (parent agent / oz device); proof level is authed curl + node.
+  remaining declared deviations, missing capability named:
+  gigglebitch — `classifyLine` role classification and slot
+  context dispatch stay ide machinery (driver lacks paren-form,
+  sub/alias argument, placeholder, `$args`, preset-name, and
+  trailing-clause-after-`)` contexts); slider/text mirror is ide
+  ui; validation authority is api + full local parser/mirror
+  (driver diagnostics are vocabulary-level only); blend semantics
+  sentence is ide prose, not declaration-carried; custom palettes
+  splice from the live registry (host data); sub-argument rename
+  stays ide machinery (driver lacks the signature/body/use-site
+  sub-argument model). kinesys — completion state machines stay
+  ts machinery (driver lacks statement-shape clause grammar,
+  target grammar, link/create/use machines, block context,
+  placeholder glue, workspace env names); diagnostics stay the
+  full workspace parser; serializer and highlighting stay ts; the
+  ide has no docs-at-caret strip or rename/find-uses surface for
+  the driver services to swap into.
 - **EASING_OUT easings: gap closed 2026-12-15** (same hold, no prod
   deploys; tacitus's interpretation of oz's directive, additive and
   reversible — the five existing spellings are untouched and existing
@@ -1862,7 +1918,9 @@ oz commissioned "do the consolidation fixes then build slice one"
 
 - prod deploys: kinesys-service `./deploy.sh` (namespace fix + slice-1
   tables), gigglebitch api deploy (engine reinstall + restart), ide
-  deploys + browser check that generated assets serve (vercel rewrites
-  unproven from here). all canonical flips are oz's.
+  prod deploys. generated assets serving under vercel rewrites is
+  proven on preview (§14.3, gap 4); real-browser smoke of both ide
+  previews is owed before/with the flip. all canonical flips are
+  oz's.
 - package distribution (§11.2) still open: sibling-checkout binary +
   checked-in artifacts carried slice 1; third consumer forces it.

@@ -2089,3 +2089,82 @@ stepping 0.35s→0.36s, 50%→51%, 1/8→1/4→3/8, no stepping in
 strings/comments. console itself not directly observed (harness
 limit); no error overlays or blank states. precondition met;
 deploy checklist §15.2 is oz's to flip.
+
+### 15.4 prod deploy record (2026-12-15)
+
+oz authorized the batch 2026-12-15 ~19:30 cst after the §15.3
+re-smoke passed. checklist §15.2 executed in order; vscode
+publish (item 5) not in this batch. proof level per surface:
+live curl/service checks by the coordinator; prod browser smoke
+of both ides remains the parent's step.
+
+1. kinesys-service: `./deploy.sh` from branch
+   background-layer-0.9.8 @ `0d55188`, exit 0, systemd active,
+   health `{"ok":true,"version":"0.9.8","queue":0}` at
+   https://api.casuconsulto.click:8001. pre-deploy backup tarball
+   on box (`kinesys-pre-bacchus-20261215.tgz`). live verified:
+   `GET /prims` easings seven (linear, ease_out_quad,
+   ease_out_cubic, ease_in_out_cubic, ease_out_back,
+   ease_in_cubic, snap; was five pre-deploy), 10 prims;
+   `use "@oz/the slam"` validate → valid + deferred-namespace
+   warning; `use "@system/nope-not-real"` → error listing the
+   system library; snap and ease-in-cubic strategies validate
+   with easing preserved in normalized plan. smoke render not
+   run (nearest safe equivalent: validate + health; a render
+   job is minutes-long and mutating). rollback available:
+   backup tarball / redeploy previous commit, not needed.
+2. gigglebitch api: file-copy deploy of gigglebitch-api main @
+   `27ac4d8` to the box checkout (no driver registry entry for
+   the api — readme-documented manual shape; data dir untouched),
+   engine installed from gigglebitch-core main @ `8c66df8` via
+   requirements, in-tree pre-bacchus engine + root primitives.json
+   moved aside to `.bak` names, pre-deploy backup tarball on box
+   (387mb). landmine hit and fixed: box venv script shebangs
+   pointed at vm paths, uvicorn failed 203/EXEC on first restart;
+   shebangs rewritten to the box venv python, service active.
+   `PYTHONHASHSEED=0` confirmed in unit + health. live verified
+   at https://api.casuconsulto.click: health ok (77 presets, 29
+   effects, rust sidecar available); validate valid shape
+   unchanged; invalid `channel_sh` → stable code `unknown-prim`
+   + did-you-mean `channel_shift`; `GET /builder/primitives`
+   serves generated payload, hash = declaration_hash =
+   fcf7d562c3c6a128, 29 effects; `GET /dsl/cheat-sheet` serves
+   generated sheet (bacchus-nauer 0.3.0 stamp, 31,745 bytes).
+   discord bot restarted against new api, active (one discord
+   429 on command sync during restart, retried by the library).
+   honest note: `GET /builder/models` returned empty — harness
+   tunnel at 127.0.0.1:18085 not answering from the box; not
+   caused by this deploy as far as evidence shows, builder
+   prompt/help serving verified via primitives/cheat-sheet.
+   rollback available: backup tarball + `.bak` engine, not needed.
+3. gigglebitch ide: prod content ships via ingest bundle (toggle
+   shell architecture — canonical rewrites to ssr router, switch
+   glitch = prod before and after). bundle
+   51411bafc2b83d3e8b0691e4746b822fb248eb5da93279a701b4e1b633debe6e
+   (113 files, commit ebd6553f) activated, driver token verified,
+   previous bundle 4dd88c87 retained for rollback
+   (`ingest.py rollback glitch`). canonical
+   https://glitch.casuconsulto.click/ 200, `x-served-from: prod`,
+   `x-ingest-bundle` = new bundle; served
+   assets/bacchus-driver.mjs sha256 identical to repo; tables
+   stamp declaration hash fcf7d562c3c6a128; preview pill is
+   vercel.app-hostname-gated in code, absent on canonical.
+   canonical `/.deploy-token` still serves the shell token
+   (static shadows ssr token path, known toggle behavior);
+   bundle token verified at ingest active path.
+4. kinesys ide: same toggle/ingest shape, switch kinesys = prod
+   before and after. bundle
+   7ab2b1021cdb45b14583df475b6a520c66ca521f54bcbf56a97cec1f9ba1dc9e
+   (56 files, commit 46e6dd4e) activated, driver token verified,
+   previous bundle 92fe59af retained for rollback. canonical
+   https://kinesys.casuconsulto.click/playground 200,
+   `x-served-from: prod`, new bundle id; served
+   playground/assets/index-AJI3VJAZ.js sha256 identical to local
+   build; declaration hash 9edc2e1ab34105e4 present in served js;
+   ease-in-cubic + snap present; pill vercel.app-gated, absent
+   in served html on canonical.
+
+no rollbacks executed; no surface needed a second attempt.
+remaining: prod browser smoke of both canonical ides (parent),
+vscode extension publish 0.1.2 + 0.2.1 (oz, non-blocking),
+builder harness tunnel emptiness to investigate separately.

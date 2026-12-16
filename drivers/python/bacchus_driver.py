@@ -154,6 +154,18 @@ def prim_args(tables, prim_name):
     prim = prim_by_name(tables, prim_name)
     if not prim:
         return []
+    if prim.get("value") and clauses_of(tables):
+        # clause-shaped prim: list value + clauses, the surface
+        # vocabulary, not internal slot names (§16).
+        desc = render_value_spec(tables, prim["value"])
+        if prim["value"].get("example"):
+            desc += " — e.g. " + prim["value"]["example"]
+        out = [{"name": "value", "desc": desc}]
+        for c in prefix_clauses(tables, prim) + trailing_clauses(tables, prim):
+            out.append({"name": c["id"],
+                        "desc": clause_position(c) + " clause: " +
+                        clause_doc(tables, c)})
+        return out
     out = []
     for s in prim.get("slots") or []:
         bits = [s["type"]]
@@ -331,6 +343,753 @@ def correction(name, candidates):
 
 
 
+# clause editor services (spec §16): continuations, docs-at-caret,
+# correction, and diagnostics for declared clauses and prim values.
+# mirrored in the go reference and the js driver; fixtures (§8)
+# keep all three honest. old tables without clauses never reach
+# this code — slice-1 slot behavior is untouched.
+
+def clauses_of(tables):
+    return tables.get("clauses") or []
+
+
+def clause_by_id(tables, cid):
+    for c in clauses_of(tables):
+        if c["id"] == cid:
+            return c
+    return None
+
+
+def clause_position(clause):
+    return clause.get("position") or "trailing"
+
+
+def clause_cardinality(clause):
+    return clause.get("cardinality") or "optional"
+
+
+def spec_values(tables, spec):
+    if not spec:
+        return []
+    if spec.get("values"):
+        return spec["values"]
+    ref = spec.get("valuesRef")
+    if ref:
+        return [e["name"] for e in (tables.get("enums") or {}).get(ref, [])]
+    return []
+
+
+def render_value_spec(tables, spec):
+    if not spec:
+        return ""
+    kind = spec["kind"]
+    if kind == "scalar":
+        bits = [spec["type"]]
+        if spec.get("unit"):
+            bits.append("unit " + spec["unit"])
+        if spec.get("units"):
+            bits.append("unit " + "|".join(spec["units"]))
+        if range_string(spec.get("range")):
+            bits.append("range " + range_string(spec["range"]))
+        if spec.get("percent"):
+            bits.append("accepts %")
+        if spec.get("default") is not None:
+            bits.append("default " + str(spec["default"]))
+        return ", ".join(bits)
+    if kind == "enum":
+        out = "one of " + ", ".join(spec_values(tables, spec))
+        if spec.get("bare"):
+            out += " (bare, or after the lead)"
+        if spec.get("default") is not None:
+            out += ", default " + str(spec["default"])
+        return out
+    if kind == "duration-mode":
+        out = ("duration-mode: <d> [fixed|stretch], stretch [fraction], "
+               "over <d>|fixed|stretch [fraction]")
+        if spec.get("default") is not None:
+            out += ", default " + str(spec["default"])
+        return out
+    if kind == "coord-pair":
+        return "coord-pair (" + "; ".join(
+            render_value_spec(tables, c)
+            for c in spec.get("components") or []) + ")"
+    if kind == "range":
+        return "range: " + render_value_spec(tables, spec.get("scalar")) + " -> same"
+    if kind == "tuple-range":
+        return ("tuple-range: (" + render_value_spec(tables, spec.get("scalar"))
+                + ", same) -> (same, same)")
+    if kind == "axis-ranges":
+        return ("axis-ranges " + "|".join(spec.get("axes") or []) + ": "
+                + render_value_spec(tables, spec.get("scalar"))
+                + " -> same, per axis")
+    if kind == "sequence":
+        parts = []
+        for part in spec.get("parts") or []:
+            if part.get("literal"):
+                text = part["literal"]
+                if part.get("choices"):
+                    text += " [" + "|".join(part["choices"]) + "]"
+            else:
+                text = "<" + render_value_spec(tables, part.get("value")) + ">"
+            parts.append("[" + text + "]" if part.get("optional") else text)
+        return "sequence: " + " ".join(parts)
+    if kind == "alternatives":
+        alts = []
+        for alt in spec.get("alternatives") or []:
+            text = render_value_spec(tables, alt)
+            alts.append(f"{alt['name']} ({text})" if alt.get("name") else text)
+        return "alternatives: " + " | ".join(alts)
+    if kind == "string":
+        return "bare name" if spec.get("bare") else "quoted string"
+    if kind == "regex-or-string":
+        return "quoted string or /regex/"
+    if kind == "target":
+        return "target address (host addressing grammar)"
+    return kind
+
+
+def clause_doc(tables, clause):
+    doc = clause["description"] + " — e.g. " + clause["example"]
+    if clause.get("value"):
+        doc += " (" + render_value_spec(tables, clause["value"]) + ")"
+    return doc
+
+
+def trailing_clauses(tables, prim):
+    out, seen = [], set()
+
+    def add(c):
+        if not c or c["id"] in seen or clause_position(c) != "trailing":
+            return
+        if c.get("prims") and prim["name"] not in c["prims"]:
+            return
+        seen.add(c["id"])
+        out.append(c)
+
+    for shape in tables.get("statementShapes") or []:
+        for ref in shape.get("clauses") or []:
+            add(clause_by_id(tables, ref))
+    for ref in prim.get("clauses") or []:
+        add(clause_by_id(tables, ref))
+    return out
+
+
+def prefix_clauses(tables, prim):
+    return [c for c in (clause_by_id(tables, ref)
+                        for ref in prim.get("clauses") or [])
+            if c and clause_position(c) == "prefix"]
+
+
+def bare_enum_clause(tables, prim):
+    for c in trailing_clauses(tables, prim):
+        v = c.get("value") or {}
+        if v.get("kind") == "enum" and v.get("bare"):
+            return c
+    return None
+
+
+def duration_clause_of(tables, prim):
+    for c in trailing_clauses(tables, prim):
+        if (c.get("value") or {}).get("kind") == "duration-mode":
+            return c
+    return None
+
+
+def value_axes(spec):
+    if not spec:
+        return []
+    out = list(spec.get("axes") or [])
+    for alt in spec.get("alternatives") or []:
+        out += value_axes(alt)
+    return out
+
+
+def value_leads(spec):
+    if not spec:
+        return []
+    out = list(spec.get("lead") or [])
+    for alt in spec.get("alternatives") or []:
+        out += value_leads(alt)
+    for part in spec.get("parts") or []:
+        out += value_leads(part.get("value"))
+    return out
+
+
+def _normalize_enum(s):
+    return s.lower().replace("_", "-")
+
+
+def enum_match(values, tok):
+    return any(_normalize_enum(v) == _normalize_enum(tok) for v in values)
+
+
+def is_number_token(s):
+    return bool(NUMBER.match(s) or FRACTION.match(s))
+
+
+def analyze_prim_line(tables, lt):
+    """Split a prim line into prefix/value/clause segments. None
+    when the line is not a clause-shaped prim line."""
+    if not clauses_of(tables):
+        return None
+    prim, prim_idx = None, -1
+    for i, t in enumerate(lt):
+        p = prim_by_name(tables, t.text)
+        if p:
+            prim, prim_idx = p, i
+            break
+    if not prim or not prim.get("value") or prim_idx + 1 >= len(lt):
+        return None
+    rest = lt[prim_idx + 1:]
+    pl = {"prim": prim, "prim_idx": prim_idx, "segs": [],
+          "value_started": False}
+    if rest[0].text == ":":
+        rest = rest[1:]
+        if not rest:
+            return pl
+    else:
+        first = rest[0].text
+        value_start = (
+            first == "(" or first[0] in "\"'#" or
+            first in value_axes(prim["value"]) or
+            first in value_leads(prim["value"]) or
+            is_number_token(first) or
+            any(first in (c.get("lead") or [])
+                for c in prefix_clauses(tables, prim)))
+        if not value_start:
+            comma, depth = -1, 0
+            for i, t in enumerate(rest):
+                if t.text == "(":
+                    depth += 1
+                elif t.text == ")":
+                    depth -= 1
+                elif t.text == "," and depth == 0:
+                    comma = i
+                    break
+            if comma < 0:
+                return None
+            pl["segs"].append({"kind": "target", "toks": rest[:comma]})
+            rest = rest[comma + 1:]
+            if not rest:
+                return pl
+    _classify_prim_line(tables, pl, rest)
+    return pl
+
+
+def _classify_prim_line(tables, pl, rest):
+    raw_segs, cur, depth = [], [], 0
+    for t in rest:
+        if t.text == "(":
+            depth += 1
+        elif t.text == ")" and depth > 0:
+            depth -= 1
+        if t.text == "," and depth == 0:
+            raw_segs.append(cur)
+            cur = []
+            continue
+        cur.append(t)
+    raw_segs.append(cur)
+    axes = value_axes(pl["prim"]["value"])
+    axis_run = False
+    for seg in raw_segs:
+        if not seg:
+            continue
+        first = seg[0].text
+        if not pl["value_started"]:
+            prefix = next((c for c in prefix_clauses(tables, pl["prim"])
+                           if first in (c.get("lead") or [])), None)
+            if prefix:
+                pl["segs"].append({"kind": "prefix", "clause": prefix,
+                                   "toks": seg})
+                axis_run = False
+                continue
+        if first in axes and (not pl["value_started"] or axis_run):
+            pl["segs"].append({"kind": "value", "toks": seg, "axis": True})
+            pl["value_started"] = True
+            axis_run = True
+            continue
+        if not pl["value_started"]:
+            pl["segs"].append({"kind": "value", "toks": seg})
+            pl["value_started"] = True
+            axis_run = False
+            continue
+        axis_run = False
+        pl["segs"].append(_identify_clause(tables, pl, seg))
+
+
+def _identify_clause(tables, pl, seg):
+    first = seg[0].text
+    for c in trailing_clauses(tables, pl["prim"]):
+        if first in (c.get("lead") or []):
+            return {"kind": "clause", "clause": c, "toks": seg}
+    bare = bare_enum_clause(tables, pl["prim"])
+    if bare and enum_match(spec_values(tables, bare["value"]), first):
+        return {"kind": "clause", "clause": bare, "toks": seg}
+    duration = duration_clause_of(tables, pl["prim"])
+    if duration:
+        if is_number_token(first):
+            return {"kind": "clause", "clause": duration, "toks": seg}
+        if first == "fixed":
+            return {"kind": "clause", "clause": duration, "toks": seg,
+                    "fixed": True}
+    return {"kind": "unknown", "toks": seg}
+
+
+def _present_clauses(pl):
+    return {s["clause"]["id"] for s in pl["segs"] if s.get("clause")}
+
+
+def _present_axes(pl):
+    return {s["toks"][0].text for s in pl["segs"]
+            if s.get("axis") and s["toks"]}
+
+
+def clause_example_value(clause):
+    ex = clause["example"][:-1] if clause["example"].endswith(",") \
+        else clause["example"]
+    for lead in clause.get("lead") or []:
+        if ex.startswith(lead + " "):
+            return ex[len(lead) + 1:]
+    return ex
+
+
+def clause_continuation(tables, clause, insert_prefix):
+    insert = insert_prefix + clause["example"]
+    cont = {"kind": "clause", "name": clause["name"],
+            "insertText": insert, "docs": clause_doc(tables, clause)}
+    for lead in clause.get("lead") or []:
+        if clause["example"].startswith(lead + " "):
+            start = len(insert_prefix) + len(lead) + 1
+            end = len(insert) - (1 if clause["example"].endswith(",") else 0)
+            if start < end:
+                cont["selectSpan"] = [start, end]
+            break
+    return cont
+
+
+def enum_value_continuations(tables, clause, insert_prefix):
+    out = []
+    entries = (tables.get("enums") or {}).get(
+        clause["value"].get("valuesRef"), [])
+    for v in spec_values(tables, clause["value"]):
+        entry = next((e for e in entries if e["name"] == v), None)
+        out.append({"kind": "enum", "name": v,
+                    "insertText": insert_prefix + v + " ",
+                    "docs": entry.get("description", "") if entry else ""})
+    return out
+
+
+def trailing_continuations(tables, pl, insert_prefix):
+    present = _present_clauses(pl)
+    out = []
+    for c in trailing_clauses(tables, pl["prim"]):
+        if c["id"] in present and clause_cardinality(c) not in (
+                "repeatable", "one-or-more"):
+            continue
+        out.append(clause_continuation(tables, c, insert_prefix))
+        v = c.get("value") or {}
+        if v.get("kind") == "duration-mode":
+            out.append({"kind": "clause", "name": "stretch",
+                        "insertText": insert_prefix + "stretch ",
+                        "docs": clause_doc(tables, c)})
+        if v.get("kind") == "enum" and v.get("bare"):
+            out += enum_value_continuations(tables, c, insert_prefix)
+    return out
+
+
+def prefix_continuations(tables, pl):
+    present = _present_clauses(pl)
+    out = []
+    for c in prefix_clauses(tables, pl["prim"]):
+        if c["id"] in present and clause_cardinality(c) not in (
+                "repeatable", "one-or-more"):
+            continue
+        cont = clause_continuation(tables, c, "")
+        cont["insertText"] += " "
+        out.append(cont)
+    return out
+
+
+def value_continuations(tables, prim, insert_prefix):
+    out, seen = [], set()
+
+    def add(c):
+        if c["name"] and c["name"] not in seen:
+            seen.add(c["name"])
+            out.append(c)
+
+    def walk(spec):
+        if not spec:
+            return
+        if spec["kind"] == "alternatives":
+            for alt in spec.get("alternatives") or []:
+                walk(alt)
+            return
+        for lead in spec.get("lead") or []:
+            add({"kind": "value", "name": lead,
+                 "insertText": insert_prefix + lead + " ",
+                 "docs": spec.get("description") or
+                 render_value_spec(tables, spec), "reopen": True})
+        if spec["kind"] == "axis-ranges":
+            for axis in spec.get("axes") or []:
+                add({"kind": "value", "name": axis,
+                     "insertText": insert_prefix + axis + " ",
+                     "docs": render_value_spec(tables, spec),
+                     "reopen": True})
+            return
+        if not spec.get("lead") and spec.get("example"):
+            add({"kind": "value", "name": spec["example"],
+                 "insertText": insert_prefix + spec["example"],
+                 "docs": render_value_spec(tables, spec)})
+
+    walk(prim["value"])
+    if not out and (prim["value"] or {}).get("example"):
+        add({"kind": "value", "name": prim["value"]["example"],
+             "insertText": insert_prefix + prim["value"]["example"],
+             "docs": render_value_spec(tables, prim["value"])})
+    return out
+
+
+def clause_value_continuations(tables, clause):
+    v = clause.get("value")
+    if not v:
+        return []
+    if v["kind"] == "enum":
+        return enum_value_continuations(tables, clause, "")
+    if v["kind"] == "duration-mode":
+        return [{"kind": "value", "name": name, "insertText": name + " ",
+                 "docs": clause_doc(tables, clause)}
+                for name in ("0.35s fixed", "stretch", "stretch 1/2")]
+    ex = clause_example_value(clause)
+    return [{"kind": "value", "name": "e.g. " + ex, "matchText": ex,
+             "insertText": ex + (", " if clause_position(clause) == "prefix"
+                                 else " "),
+             "docs": clause_doc(tables, clause)}]
+
+
+def remaining_axis_continuations(tables, pl, insert_prefix):
+    present = _present_axes(pl)
+    return [{"kind": "value", "name": axis,
+             "insertText": insert_prefix + axis + " ",
+             "docs": render_value_spec(tables, pl["prim"]["value"]),
+             "reopen": True}
+            for axis in value_axes(pl["prim"]["value"])
+            if axis not in present]
+
+
+def clause_continuations(tables, before, prim):
+    pl = analyze_prim_line(tables, before) or {
+        "prim": prim, "prim_idx": -1, "segs": [], "value_started": False}
+    last = before[-1].text
+    if not pl["segs"] and not pl["value_started"] and last != ",":
+        return (prefix_continuations(tables, pl) +
+                value_continuations(tables, prim, ""))
+    seg = pl["segs"][-1] if pl["segs"] else None
+    if (seg and seg.get("clause") and len(seg["toks"]) == 1 and
+            last in (seg["clause"].get("lead") or []) and
+            seg["clause"].get("value") and
+            seg["clause"]["value"]["kind"] != "duration-mode"):
+        return clause_value_continuations(tables, seg["clause"])
+    if seg and seg.get("axis") and len(seg["toks"]) == 1 and \
+            (prim["value"] or {}).get("example"):
+        ex = prim["value"]["example"]
+        return [{"kind": "value", "name": "e.g. " + ex, "matchText": ex,
+                 "insertText": ex + " ",
+                 "docs": render_value_spec(tables, prim["value"])}]
+    if last == ",":
+        if not pl["value_started"]:
+            return (prefix_continuations(tables, pl) +
+                    value_continuations(tables, prim, ""))
+        out = trailing_continuations(tables, pl, "")
+        if seg and seg.get("axis"):
+            out = remaining_axis_continuations(tables, pl, "") + out
+        return out
+    if last == prim["name"] or last in (prim.get("aliases") or []) \
+            or last == ":":
+        return (prefix_continuations(tables, pl) +
+                value_continuations(tables, prim, ""))
+    if not pl["value_started"]:
+        return value_continuations(tables, prim, ", ")
+    if last == "->":
+        if not (prim["value"] or {}).get("example"):
+            return []
+        ex = prim["value"]["example"]
+        return [{"kind": "value", "name": "e.g. " + ex, "matchText": ex,
+                 "insertText": ex + " ",
+                 "docs": render_value_spec(tables, prim["value"])}]
+    out = trailing_continuations(tables, pl, ", ")
+    if seg and seg.get("axis"):
+        out = remaining_axis_continuations(tables, pl, ", ") + out
+    return out
+
+
+def clause_docs_at_caret(tables, lt, tok):
+    pl = analyze_prim_line(tables, lt)
+    if not pl:
+        return None
+    for seg in pl["segs"]:
+        if not any(t.start == tok.start for t in seg["toks"]):
+            continue
+        if seg["kind"] in ("prefix", "clause"):
+            c = seg["clause"]
+            v = c.get("value") or {}
+            if v.get("kind") == "enum" and enum_match(
+                    spec_values(tables, v), unquote(tok.text)):
+                return None
+            out = {"found": True, "kind": "clause", "name": c["id"],
+                   "label": c["name"], "docs": clause_doc(tables, c)}
+            if v.get("kind") == "enum" and v.get("valuesRef"):
+                out["listKind"] = "enum"
+                out["list"] = enum_list(tables, v["valuesRef"], None)
+            return out
+        if seg["kind"] == "value":
+            docs = render_value_spec(tables, pl["prim"]["value"])
+            if pl["prim"]["value"].get("example"):
+                docs += " — e.g. " + pl["prim"]["value"]["example"]
+            return {"found": True, "kind": "value",
+                    "name": pl["prim"]["name"],
+                    "label": pl["prim"]["name"] + " value", "docs": docs}
+        if seg["kind"] == "unknown":
+            cands = clause_candidates(tables, pl["prim"])
+            sug = correction(tok.text, cands) or suggest(tok.text, cands)
+            docs = f"unknown clause {tok.text!r} on a {pl['prim']['name']} line"
+            if sug:
+                docs += " — did you mean " + sug + "?"
+            return {"found": False, "name": unquote(tok.text),
+                    "docs": docs, "suggestion": sug}
+        return None
+    return None
+
+
+def clause_candidates(tables, prim):
+    seen, out = set(), []
+
+    def add(s):
+        if s and s not in seen:
+            seen.add(s)
+            out.append(s)
+
+    for c in trailing_clauses(tables, prim):
+        for lead in c.get("lead") or []:
+            add(lead)
+        v = c.get("value") or {}
+        if v.get("kind") == "duration-mode":
+            add("fixed")
+        if v.get("kind") == "enum" and v.get("bare"):
+            for val in spec_values(tables, v):
+                add(val)
+    return out
+
+
+def correction_candidates(tables):
+    seen, out = set(), []
+
+    def add(s):
+        if s and s not in seen:
+            seen.add(s)
+            out.append(s)
+
+    for c in clauses_of(tables):
+        for lead in c.get("lead") or []:
+            add(lead)
+        v = c.get("value") or {}
+        if v.get("kind") == "enum" and v.get("bare"):
+            for val in spec_values(tables, v):
+                add(val)
+    for p in tables["prims"]:
+        add(p["name"])
+    for k in tables.get("keywords") or []:
+        add(k["name"])
+    return out
+
+
+def ranged_scalar(spec):
+    if not spec:
+        return None
+    if spec["kind"] == "scalar" and spec.get("range"):
+        return spec
+    got = ranged_scalar(spec.get("scalar"))
+    if got:
+        return got
+    for alt in spec.get("alternatives") or []:
+        got = ranged_scalar(alt)
+        if got:
+            return got
+    return None
+
+
+def clause_diagnostics(tables, lt):
+    pl = analyze_prim_line(tables, lt)
+    if not pl:
+        return []
+    diags, counts = [], {}
+    for seg in pl["segs"]:
+        if not seg.get("clause"):
+            continue
+        cid = seg["clause"]["id"]
+        counts[cid] = counts.get(cid, 0) + 1
+        card = clause_cardinality(seg["clause"])
+        if counts[cid] > 1 and card not in ("repeatable", "one-or-more"):
+            tok = seg["toks"][0]
+            diags.append({
+                "severity": "error", "code": "duplicate-clause",
+                "message": f"duplicate {cid} clause on a "
+                           f"{pl['prim']['name']} line; the clause is "
+                           f"{card}, e.g. '{seg['clause']['example']}'",
+                "line": tok.line, "col": tok.col})
+
+    def out_of_range(tok, clause, rng):
+        return {"severity": "error", "code": "clause-out-of-range",
+                "message": f"{clause['id']} clause: {tok.text} is outside "
+                           f"range {range_string(rng)}, "
+                           f"e.g. '{clause['example']}'",
+                "line": tok.line, "col": tok.col}
+
+    def range_violated(v, rng):
+        return ((rng.get("min") is not None and v < rng["min"]) or
+                (rng.get("max") is not None and v > rng["max"]))
+
+    for seg in pl["segs"]:
+        if seg["kind"] == "unknown":
+            tok = seg["toks"][0]
+            bare = bare_enum_clause(tables, pl["prim"])
+            if bare:
+                vals = spec_values(tables, bare["value"])
+                sug = correction(tok.text, vals)
+                if sug:
+                    diags.append({
+                        "severity": "error", "code": "unknown-enum-value",
+                        "message": f"{bare['id']} clause: {tok.text!r} is "
+                                   f"not one of {', '.join(vals)}",
+                        "line": tok.line, "col": tok.col,
+                        "suggestion": sug, "validSet": vals})
+                    continue
+            cands = clause_candidates(tables, pl["prim"])
+            diags.append({
+                "severity": "error", "code": "unknown-clause",
+                "message": f"unknown clause {tok.text!r} on a "
+                           f"{pl['prim']['name']} line; expected one of "
+                           f"{', '.join(cands)}",
+                "line": tok.line, "col": tok.col,
+                "suggestion": correction(tok.text, cands) or
+                suggest(tok.text, cands), "validSet": cands})
+            continue
+        if seg["kind"] == "value":
+            scalar = ranged_scalar(pl["prim"]["value"])
+            if not scalar:
+                continue
+            for t in seg["toks"]:
+                if not is_number_token(t.text):
+                    continue
+                v, ok = numeric_value(t.text)
+                if not ok:
+                    continue
+                if t.text.endswith("%") and not scalar.get("percent") \
+                        and scalar.get("unit") != "%":
+                    continue
+                if range_violated(v, scalar["range"]):
+                    diags.append({
+                        "severity": "error", "code": "out-of-range",
+                        "message": f"{pl['prim']['name']} value: {t.text} "
+                                   f"is outside range "
+                                   f"{range_string(scalar['range'])}",
+                        "line": t.line, "col": t.col})
+            continue
+        if seg["kind"] not in ("clause", "prefix"):
+            continue
+        c, tok = seg["clause"], seg["toks"][0]
+        if seg.get("fixed"):
+            diags.append({
+                "severity": "error", "code": "missing-clause-value",
+                "message": "a fixed duration needs a value, "
+                           "e.g. '0.35s fixed'",
+                "line": tok.line, "col": tok.col})
+            continue
+        v = c.get("value")
+        if not v:
+            continue
+        vals = seg["toks"][1:] if tok.text in (c.get("lead") or []) \
+            else seg["toks"]
+        if not vals and v["kind"] != "duration-mode":
+            diags.append({
+                "severity": "error", "code": "missing-clause-value",
+                "message": f"{c['id']} clause needs a value, "
+                           f"e.g. '{c['example']}'",
+                "line": tok.line, "col": tok.col})
+            continue
+        if v["kind"] == "enum":
+            if vals and not enum_match(spec_values(tables, v),
+                                       vals[0].text) \
+                    and IDENT.match(vals[0].text):
+                vals_list = spec_values(tables, v)
+                diags.append({
+                    "severity": "error", "code": "unknown-enum-value",
+                    "message": f"{c['id']} clause: {vals[0].text!r} is "
+                               f"not one of {', '.join(vals_list)}",
+                    "line": vals[0].line, "col": vals[0].col,
+                    "suggestion": correction(vals[0].text, vals_list) or
+                    suggest(vals[0].text, vals_list),
+                    "validSet": vals_list})
+        elif v["kind"] == "scalar":
+            if vals and v.get("range"):
+                val, ok = numeric_value(vals[0].text)
+                if ok and range_violated(val, v["range"]):
+                    diags.append(out_of_range(vals[0], c, v["range"]))
+        elif v["kind"] == "coord-pair":
+            nums = [t for t in vals if is_number_token(t.text)]
+            for i, t in enumerate(nums):
+                comps = v.get("components") or []
+                if i >= len(comps) or not comps[i].get("range"):
+                    continue
+                val, ok = numeric_value(t.text)
+                if ok and range_violated(val, comps[i]["range"]):
+                    diags.append(out_of_range(t, c, comps[i]["range"]))
+        elif v["kind"] == "duration-mode":
+            for i, t in enumerate(seg["toks"]):
+                if t.text != "stretch" or i + 1 >= len(seg["toks"]):
+                    continue
+                frac_tok = seg["toks"][i + 1]
+                val, ok = numeric_value(frac_tok.text)
+                if ok and (val <= 0 or val > 1):
+                    diags.append({
+                        "severity": "error", "code": "clause-out-of-range",
+                        "message": "stretch fraction must be over 0 and "
+                                   f"at most 1, not {frac_tok.text}",
+                        "line": frac_tok.line, "col": frac_tok.col})
+    diags.sort(key=lambda d: (d["line"], d["col"], d["code"]))
+    return diags
+
+
+def clause_scalar_at(tables, lt, offset):
+    pl = analyze_prim_line(tables, lt)
+    if not pl:
+        return None
+    for seg in pl["segs"]:
+        tok = next((t for t in seg["toks"]
+                    if t.start <= offset <= t.end), None)
+        if not tok:
+            continue
+        clause = seg.get("clause")
+        if clause and clause.get("value"):
+            v = clause["value"]
+            if v["kind"] in ("scalar", "duration-mode"):
+                return v
+            if v["kind"] == "coord-pair":
+                idx = 0
+                for nt in seg["toks"]:
+                    if nt.start == tok.start:
+                        break
+                    if is_number_token(nt.text):
+                        idx += 1
+                comps = v.get("components") or []
+                return comps[idx] if idx < len(comps) else None
+            return None
+        if seg["kind"] == "value":
+            return ranged_scalar(pl["prim"]["value"])
+        return None
+    return None
+
+
 def continuations(tables, text, caret):
     toks = scan(tables, text)
     line = text[:caret].count("\n") + 1
@@ -339,6 +1098,17 @@ def continuations(tables, text, caret):
 
     def add_prims():
         for p in tables["prims"]:
+            if p.get("value"):
+                # clause-shaped prim: composite insert is the
+                # declared value example, never a slot name (§16).
+                ex = p["value"].get("example") or ""
+                insert = f"{p['name']}: {ex}"
+                item = {"kind": "prim", "name": p["name"],
+                        "insertText": insert, "docs": p["description"]}
+                if ex:
+                    item["selectSpan"] = [len(p["name"]) + 2, len(insert)]
+                out.append(item)
+                continue
             slots = p.get("slots") or []
             first = next((x for x in slots if x.get("default") is not None),
                          slots[0] if slots else None)
@@ -419,6 +1189,9 @@ def continuations(tables, text, caret):
             prim, prim_idx = p, i
             break
     if prim:
+        if clauses_of(tables) and prim.get("value"):
+            return clause_continuations(tables, before, prim)
+
         def slot_items_for(s):
             vals = slot_values(tables, s)
             if vals:
@@ -497,6 +1270,11 @@ def docs_at_caret(tables, text, caret):
                     "docs": e.get("description", ""),
                     "listKind": "blends",
                     "list": enum_list(tables, "blends", name)}
+    if clauses_of(tables):
+        clause_docs = clause_docs_at_caret(
+            tables, [x for x in toks if x.line == tok.line], tok)
+        if clause_docs:
+            return clause_docs
     kw_name = ("parens" if tok.text in ("(", ")", ":")
                else "$" if tok.text.startswith("$") and len(tok.text) > 1
                else name)
@@ -606,7 +1384,11 @@ def diagnostics(tables, text):
                 prim = prim_by_name(tables, t.text)
                 if prim:
                     break
-        if prim:
+        if prim and clauses_of(tables) and prim.get("value"):
+            # clause-shaped surface: slots are internal model
+            # fields, not dsl tokens; clause diagnostics apply (§16).
+            diags += clause_diagnostics(tables, lt)
+        elif prim:
             slots = {s["name"]: s for s in prim.get("slots") or []}
             for i, t in enumerate(lt):
                 s = slots.get(t.text)
@@ -868,6 +1650,23 @@ def nudge(tables, text, caret, direction=1, coarse=False):
             lo = lo * 100 if lo is not None else None
             hi = hi * 100 if hi is not None else None
         opts["range"] = [lo, hi]
+    # clause numbers step and clamp by their declared scalar spec
+    # (§16.3); written form still rules the step.
+    if clauses_of(tables):
+        scalar = clause_scalar_at(
+            tables, [t for t in scan(tables, text) if t.line == line],
+            span["start"])
+        if scalar:
+            if (scalar.get("step") is not None and not span["fraction"]
+                    and span["form"] == "decimal" and span["decimals"] == 0):
+                opts["intStep"] = scalar["step"]
+            rng = scalar.get("range")
+            if rng:
+                lo, hi = rng.get("min"), rng.get("max")
+                if span["unit"] == "%" and scalar.get("percent"):
+                    lo = lo * 100 if lo is not None else None
+                    hi = hi * 100 if hi is not None else None
+                opts["range"] = [lo, hi]
     repl = step_number_text(span["text"], direction, opts)
     return {"found": True, "start": span["start"], "end": span["end"],
             "replacement": repl if repl is not None else span["text"]}
@@ -914,8 +1713,9 @@ def query(tables, q):
     if op == "number-span":
         return number_span_at(tables, text, caret)
     if op == "correction":
-        return {"suggestion": correction(q.get("name", ""),
-                                         q.get("candidates") or [])}
+        return {"suggestion": correction(
+            q.get("name", ""),
+            q.get("candidates") or correction_candidates(tables))}
     if op == "rename":
         return rename(tables, text, q.get("name", ""), q.get("newName", ""),
                       bool(q.get("namePositions")))

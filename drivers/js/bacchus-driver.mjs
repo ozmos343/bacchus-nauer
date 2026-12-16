@@ -93,6 +93,18 @@ export function slotDocs(tables, primName, slotName) {
 export function primArgs(tables, primName) {
   const prim = primByName(tables, primName);
   if (!prim) return [];
+  if (prim.value && clausesOf(tables).length) {
+    /* clause-shaped prim: list value + clauses, the surface
+       vocabulary, not internal slot names (§16). */
+    let desc = renderValueSpec(tables, prim.value);
+    if (prim.value.example) desc += " — e.g. " + prim.value.example;
+    const out = [{ name: "value", desc }];
+    for (const c of [...prefixClauses(tables, prim),
+                     ...trailingClauses(tables, prim)])
+      out.push({ name: c.id,
+                 desc: clausePosition(c) + " clause: " + clauseDoc(tables, c) });
+    return out;
+  }
   return (prim.slots || []).map((slot) => {
     const bits = [slot.type];
     const vals = slotValues(tables, slot);
@@ -280,6 +292,632 @@ export function correction(name, candidates) {
   return best && bestDist >= 1 && bestDist <= maxDist && ties === 1 ? best : "";
 }
 
+/* clause editor services (spec §16): continuations, docs-at-caret,
+   correction, and diagnostics for declared clauses and prim
+   values. mirrored in the go reference and the python driver;
+   fixtures (§8) keep all three honest. old tables without clauses
+   never reach this code — slice-1 slot behavior is untouched, and
+   nothing here touches host globals, so the module evaluates in a
+   browser host with no `process` (§15.3). */
+
+const clausesOf = (tables) => tables.clauses || [];
+const clauseById = (tables, id) =>
+  clausesOf(tables).find((c) => c.id === id) || null;
+const clausePosition = (c) => c.position || "trailing";
+const clauseCardinality = (c) => c.cardinality || "optional";
+const specValues = (tables, spec) =>
+  !spec ? [] : spec.values || (spec.valuesRef
+    ? (tables.enums?.[spec.valuesRef] || []).map((e) => e.name) : []);
+
+export function renderValueSpec(tables, spec) {
+  if (!spec) return "";
+  switch (spec.kind) {
+    case "scalar": {
+      const bits = [spec.type];
+      if (spec.unit) bits.push("unit " + spec.unit);
+      if (spec.units?.length) bits.push("unit " + spec.units.join("|"));
+      if (rangeString(spec.range)) bits.push("range " + rangeString(spec.range));
+      if (spec.percent) bits.push("accepts %");
+      if ("default" in spec && spec.default !== null && spec.default !== undefined)
+        bits.push("default " + spec.default);
+      return bits.join(", ");
+    }
+    case "enum": {
+      let out = "one of " + specValues(tables, spec).join(", ");
+      if (spec.bare) out += " (bare, or after the lead)";
+      if ("default" in spec && spec.default != null) out += ", default " + spec.default;
+      return out;
+    }
+    case "duration-mode": {
+      let out = "duration-mode: <d> [fixed|stretch], stretch [fraction], " +
+                "over <d>|fixed|stretch [fraction]";
+      if ("default" in spec && spec.default != null) out += ", default " + spec.default;
+      return out;
+    }
+    case "coord-pair":
+      return "coord-pair (" + (spec.components || [])
+        .map((c) => renderValueSpec(tables, c)).join("; ") + ")";
+    case "range":
+      return "range: " + renderValueSpec(tables, spec.scalar) + " -> same";
+    case "tuple-range":
+      return "tuple-range: (" + renderValueSpec(tables, spec.scalar) +
+             ", same) -> (same, same)";
+    case "axis-ranges":
+      return "axis-ranges " + (spec.axes || []).join("|") + ": " +
+             renderValueSpec(tables, spec.scalar) + " -> same, per axis";
+    case "sequence": {
+      const parts = (spec.parts || []).map((part) => {
+        let text;
+        if (part.literal) {
+          text = part.literal;
+          if (part.choices?.length) text += " [" + part.choices.join("|") + "]";
+        } else text = "<" + renderValueSpec(tables, part.value) + ">";
+        return part.optional ? "[" + text + "]" : text;
+      });
+      return "sequence: " + parts.join(" ");
+    }
+    case "alternatives":
+      return "alternatives: " + (spec.alternatives || []).map((alt) => {
+        const text = renderValueSpec(tables, alt);
+        return alt.name ? `${alt.name} (${text})` : text;
+      }).join(" | ");
+    case "string":
+      return spec.bare ? "bare name" : "quoted string";
+    case "regex-or-string":
+      return "quoted string or /regex/";
+    case "target":
+      return "target address (host addressing grammar)";
+    default:
+      return spec.kind;
+  }
+}
+
+export function clauseDoc(tables, clause) {
+  let doc = clause.description + " — e.g. " + clause.example;
+  if (clause.value) doc += " (" + renderValueSpec(tables, clause.value) + ")";
+  return doc;
+}
+
+function trailingClauses(tables, prim) {
+  const out = [], seen = new Set();
+  const add = (c) => {
+    if (!c || seen.has(c.id) || clausePosition(c) !== "trailing") return;
+    if (c.prims?.length && !c.prims.includes(prim.name)) return;
+    seen.add(c.id);
+    out.push(c);
+  };
+  for (const shape of tables.statementShapes || [])
+    for (const ref of shape.clauses || []) add(clauseById(tables, ref));
+  for (const ref of prim.clauses || []) add(clauseById(tables, ref));
+  return out;
+}
+
+function prefixClauses(tables, prim) {
+  return (prim.clauses || []).map((ref) => clauseById(tables, ref))
+    .filter((c) => c && clausePosition(c) === "prefix");
+}
+
+const bareEnumClause = (tables, prim) =>
+  trailingClauses(tables, prim).find(
+    (c) => c.value?.kind === "enum" && c.value.bare) || null;
+const durationClauseOf = (tables, prim) =>
+  trailingClauses(tables, prim).find(
+    (c) => c.value?.kind === "duration-mode") || null;
+
+function valueAxes(spec) {
+  if (!spec) return [];
+  let out = [...(spec.axes || [])];
+  for (const alt of spec.alternatives || []) out = out.concat(valueAxes(alt));
+  return out;
+}
+
+function valueLeads(spec) {
+  if (!spec) return [];
+  let out = [...(spec.lead || [])];
+  for (const alt of spec.alternatives || []) out = out.concat(valueLeads(alt));
+  for (const part of spec.parts || []) out = out.concat(valueLeads(part.value));
+  return out;
+}
+
+const normalizeEnum = (s) => s.toLowerCase().replace(/_/g, "-");
+const enumMatch = (values, tok) =>
+  values.some((v) => normalizeEnum(v) === normalizeEnum(tok));
+const isNumberToken = (s) => NUMBER.test(s) || FRACTION.test(s);
+
+/* split a prim line into prefix/value/clause segments. null when
+   the line is not a clause-shaped prim line (no clauses declared,
+   prim has no value, or what follows the prim name cannot start a
+   value, prefix clause, or target). */
+function analyzePrimLine(tables, lt) {
+  if (!clausesOf(tables).length) return null;
+  let prim = null, primIdx = -1;
+  for (let i = 0; i < lt.length; i++) {
+    const p = primByName(tables, lt[i].text);
+    if (p) { prim = p; primIdx = i; break; }
+  }
+  if (!prim || !prim.value || primIdx + 1 >= lt.length) return null;
+  let rest = lt.slice(primIdx + 1);
+  const pl = { prim, primIdx, segs: [], valueStarted: false };
+  if (rest[0].text === ":") {
+    rest = rest.slice(1);
+    if (!rest.length) return pl;
+  } else {
+    const first = rest[0].text;
+    let valueStart = first === "(" || first[0] === '"' || first[0] === "'" ||
+      first[0] === "#" || valueAxes(prim.value).includes(first) ||
+      valueLeads(prim.value).includes(first) || isNumberToken(first) ||
+      prefixClauses(tables, prim).some((c) => (c.lead || []).includes(first));
+    if (!valueStart) {
+      let comma = -1, depth = 0;
+      for (let i = 0; i < rest.length; i++) {
+        if (rest[i].text === "(") depth++;
+        else if (rest[i].text === ")") depth--;
+        else if (rest[i].text === "," && depth === 0) { comma = i; break; }
+      }
+      if (comma < 0) return null;
+      pl.segs.push({ kind: "target", toks: rest.slice(0, comma) });
+      rest = rest.slice(comma + 1);
+      if (!rest.length) return pl;
+    }
+  }
+  classifyPrimLine(tables, pl, rest);
+  return pl;
+}
+
+function classifyPrimLine(tables, pl, rest) {
+  const rawSegs = [];
+  let cur = [], depth = 0;
+  for (const t of rest) {
+    if (t.text === "(") depth++;
+    else if (t.text === ")" && depth > 0) depth--;
+    if (t.text === "," && depth === 0) { rawSegs.push(cur); cur = []; continue; }
+    cur.push(t);
+  }
+  rawSegs.push(cur);
+  const axes = valueAxes(pl.prim.value);
+  let axisRun = false;
+  for (const seg of rawSegs) {
+    if (!seg.length) continue;
+    const first = seg[0].text;
+    if (!pl.valueStarted) {
+      const prefix = prefixClauses(tables, pl.prim)
+        .find((c) => (c.lead || []).includes(first));
+      if (prefix) {
+        pl.segs.push({ kind: "prefix", clause: prefix, toks: seg });
+        axisRun = false;
+        continue;
+      }
+    }
+    if (axes.includes(first) && (!pl.valueStarted || axisRun)) {
+      pl.segs.push({ kind: "value", toks: seg, axis: true });
+      pl.valueStarted = true;
+      axisRun = true;
+      continue;
+    }
+    if (!pl.valueStarted) {
+      pl.segs.push({ kind: "value", toks: seg });
+      pl.valueStarted = true;
+      axisRun = false;
+      continue;
+    }
+    axisRun = false;
+    pl.segs.push(identifyClause(tables, pl, seg));
+  }
+}
+
+function identifyClause(tables, pl, seg) {
+  const first = seg[0].text;
+  for (const c of trailingClauses(tables, pl.prim))
+    if ((c.lead || []).includes(first))
+      return { kind: "clause", clause: c, toks: seg };
+  const bare = bareEnumClause(tables, pl.prim);
+  if (bare && enumMatch(specValues(tables, bare.value), first))
+    return { kind: "clause", clause: bare, toks: seg };
+  const duration = durationClauseOf(tables, pl.prim);
+  if (duration) {
+    if (isNumberToken(first))
+      return { kind: "clause", clause: duration, toks: seg };
+    if (first === "fixed")
+      return { kind: "clause", clause: duration, toks: seg, fixed: true };
+  }
+  return { kind: "unknown", toks: seg };
+}
+
+const presentClauses = (pl) =>
+  new Set(pl.segs.filter((s) => s.clause).map((s) => s.clause.id));
+const presentAxes = (pl) =>
+  new Set(pl.segs.filter((s) => s.axis && s.toks.length)
+    .map((s) => s.toks[0].text));
+
+function clauseExampleValue(clause) {
+  let ex = clause.example.replace(/,$/, "");
+  for (const lead of clause.lead || [])
+    if (ex.startsWith(lead + " ")) return ex.slice(lead.length + 1);
+  return ex;
+}
+
+function clauseContinuation(tables, clause, insertPrefix) {
+  const insert = insertPrefix + clause.example;
+  const cont = { kind: "clause", name: clause.name, insertText: insert,
+                 docs: clauseDoc(tables, clause) };
+  for (const lead of clause.lead || []) {
+    if (clause.example.startsWith(lead + " ")) {
+      const start = insertPrefix.length + lead.length + 1;
+      let end = insert.length;
+      if (clause.example.endsWith(",")) end--;
+      if (start < end) cont.selectSpan = [start, end];
+      break;
+    }
+  }
+  return cont;
+}
+
+function enumValueContinuations(tables, clause, insertPrefix) {
+  return specValues(tables, clause.value).map((v) => {
+    const entry = (tables.enums?.[clause.value.valuesRef] || [])
+      .find((e) => e.name === v);
+    return { kind: "enum", name: v, insertText: insertPrefix + v + " ",
+             docs: entry?.description || "" };
+  });
+}
+
+function trailingContinuations(tables, pl, insertPrefix) {
+  const present = presentClauses(pl);
+  const out = [];
+  for (const c of trailingClauses(tables, pl.prim)) {
+    if (present.has(c.id) &&
+        !["repeatable", "one-or-more"].includes(clauseCardinality(c)))
+      continue;
+    out.push(clauseContinuation(tables, c, insertPrefix));
+    if (c.value?.kind === "duration-mode")
+      out.push({ kind: "clause", name: "stretch",
+                 insertText: insertPrefix + "stretch ",
+                 docs: clauseDoc(tables, c) });
+    if (c.value?.kind === "enum" && c.value.bare)
+      out.push(...enumValueContinuations(tables, c, insertPrefix));
+  }
+  return out;
+}
+
+function prefixContinuations(tables, pl) {
+  const present = presentClauses(pl);
+  const out = [];
+  for (const c of prefixClauses(tables, pl.prim)) {
+    if (present.has(c.id) &&
+        !["repeatable", "one-or-more"].includes(clauseCardinality(c)))
+      continue;
+    const cont = clauseContinuation(tables, c, "");
+    cont.insertText += " ";
+    out.push(cont);
+  }
+  return out;
+}
+
+function valueContinuations(tables, prim, insertPrefix) {
+  const out = [], seen = new Set();
+  const add = (c) => {
+    if (!c.name || seen.has(c.name)) return;
+    seen.add(c.name);
+    out.push(c);
+  };
+  const walk = (spec) => {
+    if (!spec) return;
+    if (spec.kind === "alternatives") {
+      for (const alt of spec.alternatives || []) walk(alt);
+      return;
+    }
+    for (const lead of spec.lead || [])
+      add({ kind: "value", name: lead, insertText: insertPrefix + lead + " ",
+            docs: spec.description || renderValueSpec(tables, spec),
+            reopen: true });
+    if (spec.kind === "axis-ranges") {
+      for (const axis of spec.axes || [])
+        add({ kind: "value", name: axis,
+              insertText: insertPrefix + axis + " ",
+              docs: renderValueSpec(tables, spec), reopen: true });
+      return;
+    }
+    if (!(spec.lead || []).length && spec.example)
+      add({ kind: "value", name: spec.example,
+            insertText: insertPrefix + spec.example,
+            docs: renderValueSpec(tables, spec) });
+  };
+  walk(prim.value);
+  if (!out.length && prim.value?.example)
+    add({ kind: "value", name: prim.value.example,
+          insertText: insertPrefix + prim.value.example,
+          docs: renderValueSpec(tables, prim.value) });
+  return out;
+}
+
+function clauseValueContinuations(tables, clause) {
+  if (!clause.value) return [];
+  if (clause.value.kind === "enum")
+    return enumValueContinuations(tables, clause, "");
+  if (clause.value.kind === "duration-mode")
+    return ["0.35s fixed", "stretch", "stretch 1/2"].map((name) => ({
+      kind: "value", name, insertText: name + " ",
+      docs: clauseDoc(tables, clause) }));
+  const ex = clauseExampleValue(clause);
+  return [{ kind: "value", name: "e.g. " + ex, matchText: ex,
+            insertText: ex + (clausePosition(clause) === "prefix" ? ", " : " "),
+            docs: clauseDoc(tables, clause) }];
+}
+
+function remainingAxisContinuations(tables, pl, insertPrefix) {
+  const present = presentAxes(pl);
+  return valueAxes(pl.prim.value).filter((axis) => !present.has(axis))
+    .map((axis) => ({ kind: "value", name: axis,
+                      insertText: insertPrefix + axis + " ",
+                      docs: renderValueSpec(tables, pl.prim.value),
+                      reopen: true }));
+}
+
+function clauseContinuations(tables, before, prim) {
+  const pl = analyzePrimLine(tables, before) ||
+    { prim, primIdx: -1, segs: [], valueStarted: false };
+  if (!pl.segs.length && !pl.valueStarted &&
+      before[before.length - 1].text !== ",")
+    return [...prefixContinuations(tables, pl),
+            ...valueContinuations(tables, prim, "")];
+  const last = before[before.length - 1].text;
+  const seg = pl.segs[pl.segs.length - 1];
+  if (seg?.clause && seg.toks.length === 1 &&
+      (seg.clause.lead || []).includes(last) &&
+      seg.clause.value && seg.clause.value.kind !== "duration-mode")
+    return clauseValueContinuations(tables, seg.clause);
+  if (seg?.axis && seg.toks.length === 1 && prim.value?.example)
+    return [{ kind: "value", name: "e.g. " + prim.value.example,
+              matchText: prim.value.example,
+              insertText: prim.value.example + " ",
+              docs: renderValueSpec(tables, prim.value) }];
+  if (last === ",") {
+    if (!pl.valueStarted)
+      return [...prefixContinuations(tables, pl),
+              ...valueContinuations(tables, prim, "")];
+    const out = trailingContinuations(tables, pl, "");
+    if (seg?.axis) out.unshift(...remainingAxisContinuations(tables, pl, ""));
+    return out;
+  }
+  if (last === prim.name || (prim.aliases || []).includes(last) || last === ":")
+    return [...prefixContinuations(tables, pl),
+            ...valueContinuations(tables, prim, "")];
+  if (!pl.valueStarted) return valueContinuations(tables, prim, ", ");
+  if (last === "->") {
+    if (!prim.value?.example) return [];
+    return [{ kind: "value", name: "e.g. " + prim.value.example,
+              matchText: prim.value.example,
+              insertText: prim.value.example + " ",
+              docs: renderValueSpec(tables, prim.value) }];
+  }
+  const out = trailingContinuations(tables, pl, ", ");
+  if (seg?.axis) out.unshift(...remainingAxisContinuations(tables, pl, ", "));
+  return out;
+}
+
+function clauseDocsAtCaret(tables, lt, tok) {
+  const pl = analyzePrimLine(tables, lt);
+  if (!pl) return null;
+  for (const seg of pl.segs) {
+    if (!seg.toks.some((t) => t.start === tok.start)) continue;
+    if (seg.kind === "prefix" || seg.kind === "clause") {
+      const c = seg.clause;
+      if (c.value?.kind === "enum" &&
+          enumMatch(specValues(tables, c.value), unquote(tok.text)))
+        return null;
+      const out = { found: true, kind: "clause", name: c.id, label: c.name,
+                    docs: clauseDoc(tables, c) };
+      if (c.value?.kind === "enum" && c.value.valuesRef) {
+        out.listKind = "enum";
+        out.list = enumList(tables, c.value.valuesRef, null);
+      }
+      return out;
+    }
+    if (seg.kind === "value") {
+      let docs = renderValueSpec(tables, pl.prim.value);
+      if (pl.prim.value.example) docs += " — e.g. " + pl.prim.value.example;
+      return { found: true, kind: "value", name: pl.prim.name,
+               label: pl.prim.name + " value", docs };
+    }
+    if (seg.kind === "unknown") {
+      const cands = clauseCandidates(tables, pl.prim);
+      const sug = correction(tok.text, cands) || suggest(tok.text, cands);
+      let docs = `unknown clause '${tok.text}' on a ${pl.prim.name} line`;
+      if (sug) docs += " — did you mean " + sug + "?";
+      return { found: false, name: unquote(tok.text), docs, suggestion: sug };
+    }
+    return null;
+  }
+  return null;
+}
+
+function clauseCandidates(tables, prim) {
+  const seen = new Set(), out = [];
+  const add = (s) => { if (s && !seen.has(s)) { seen.add(s); out.push(s); } };
+  for (const c of trailingClauses(tables, prim)) {
+    for (const lead of c.lead || []) add(lead);
+    if (c.value?.kind === "duration-mode") add("fixed");
+    if (c.value?.kind === "enum" && c.value.bare)
+      for (const v of specValues(tables, c.value)) add(v);
+  }
+  return out;
+}
+
+function correctionCandidates(tables) {
+  const seen = new Set(), out = [];
+  const add = (s) => { if (s && !seen.has(s)) { seen.add(s); out.push(s); } };
+  for (const c of clausesOf(tables)) {
+    for (const lead of c.lead || []) add(lead);
+    if (c.value?.kind === "enum" && c.value.bare)
+      for (const v of specValues(tables, c.value)) add(v);
+  }
+  for (const p of tables.prims) add(p.name);
+  for (const k of tables.keywords || []) add(k.name);
+  return out;
+}
+
+function rangedScalar(spec) {
+  if (!spec) return null;
+  if (spec.kind === "scalar" && spec.range) return spec;
+  const fromScalar = rangedScalar(spec.scalar);
+  if (fromScalar) return fromScalar;
+  for (const alt of spec.alternatives || []) {
+    const got = rangedScalar(alt);
+    if (got) return got;
+  }
+  return null;
+}
+
+function clauseDiagnostics(tables, lt) {
+  const pl = analyzePrimLine(tables, lt);
+  if (!pl) return [];
+  const diags = [];
+  const counts = {};
+  for (const seg of pl.segs) {
+    if (!seg.clause) continue;
+    counts[seg.clause.id] = (counts[seg.clause.id] || 0) + 1;
+    const card = clauseCardinality(seg.clause);
+    if (counts[seg.clause.id] > 1 &&
+        !["repeatable", "one-or-more"].includes(card)) {
+      const tok = seg.toks[0];
+      diags.push({ severity: "error", code: "duplicate-clause",
+        message: `duplicate ${seg.clause.id} clause on a ${pl.prim.name} line; ` +
+                 `the clause is ${card}, e.g. '${seg.clause.example}'`,
+        line: tok.line, col: tok.col });
+    }
+  }
+  const outOfRange = (tok, clause, range) => ({
+    severity: "error", code: "clause-out-of-range",
+    message: `${clause.id} clause: ${tok.text} is outside range ` +
+             `${rangeString(range)}, e.g. '${clause.example}'`,
+    line: tok.line, col: tok.col });
+  for (const seg of pl.segs) {
+    if (seg.kind === "unknown") {
+      const tok = seg.toks[0];
+      const bare = bareEnumClause(tables, pl.prim);
+      if (bare) {
+        const vals = specValues(tables, bare.value);
+        const sug = correction(tok.text, vals);
+        if (sug) {
+          diags.push({ severity: "error", code: "unknown-enum-value",
+            message: `${bare.id} clause: '${tok.text}' is not one of ${vals.join(", ")}`,
+            line: tok.line, col: tok.col, suggestion: sug, validSet: vals });
+          continue;
+        }
+      }
+      const cands = clauseCandidates(tables, pl.prim);
+      diags.push({ severity: "error", code: "unknown-clause",
+        message: `unknown clause '${tok.text}' on a ${pl.prim.name} line; ` +
+                 `expected one of ${cands.join(", ")}`,
+        line: tok.line, col: tok.col,
+        suggestion: correction(tok.text, cands) || suggest(tok.text, cands),
+        validSet: cands });
+      continue;
+    }
+    if (seg.kind === "value") {
+      const scalar = rangedScalar(pl.prim.value);
+      if (!scalar) continue;
+      for (const t of seg.toks) {
+        if (!isNumberToken(t.text)) continue;
+        const [v, ok] = numericValue(t.text);
+        if (!ok) continue;
+        if (t.text.endsWith("%") && !scalar.percent && scalar.unit !== "%")
+          continue;
+        if ((scalar.range.min != null && v < scalar.range.min) ||
+            (scalar.range.max != null && v > scalar.range.max))
+          diags.push({ severity: "error", code: "out-of-range",
+            message: `${pl.prim.name} value: ${t.text} is outside range ` +
+                     rangeString(scalar.range),
+            line: t.line, col: t.col });
+      }
+      continue;
+    }
+    if (seg.kind !== "clause" && seg.kind !== "prefix") continue;
+    const c = seg.clause, tok = seg.toks[0];
+    if (seg.fixed) {
+      diags.push({ severity: "error", code: "missing-clause-value",
+        message: "a fixed duration needs a value, e.g. '0.35s fixed'",
+        line: tok.line, col: tok.col });
+      continue;
+    }
+    if (!c.value) continue;
+    const vals = (c.lead || []).includes(tok.text) ? seg.toks.slice(1) : seg.toks;
+    if (!vals.length && c.value.kind !== "duration-mode") {
+      diags.push({ severity: "error", code: "missing-clause-value",
+        message: `${c.id} clause needs a value, e.g. '${c.example}'`,
+        line: tok.line, col: tok.col });
+      continue;
+    }
+    if (c.value.kind === "enum") {
+      if (vals.length && !enumMatch(specValues(tables, c.value), vals[0].text) &&
+          IDENT.test(vals[0].text)) {
+        const valsList = specValues(tables, c.value);
+        diags.push({ severity: "error", code: "unknown-enum-value",
+          message: `${c.id} clause: '${vals[0].text}' is not one of ${valsList.join(", ")}`,
+          line: vals[0].line, col: vals[0].col,
+          suggestion: correction(vals[0].text, valsList) ||
+                      suggest(vals[0].text, valsList),
+          validSet: valsList });
+      }
+    } else if (c.value.kind === "scalar") {
+      if (vals.length && c.value.range) {
+        const [v, ok] = numericValue(vals[0].text);
+        if (ok && ((c.value.range.min != null && v < c.value.range.min) ||
+                   (c.value.range.max != null && v > c.value.range.max)))
+          diags.push(outOfRange(vals[0], c, c.value.range));
+      }
+    } else if (c.value.kind === "coord-pair") {
+      const nums = vals.filter((t) => isNumberToken(t.text));
+      nums.forEach((t, i) => {
+        const comp = (c.value.components || [])[i];
+        if (!comp?.range) return;
+        const [v, ok] = numericValue(t.text);
+        if (ok && ((comp.range.min != null && v < comp.range.min) ||
+                   (comp.range.max != null && v > comp.range.max)))
+          diags.push(outOfRange(t, c, comp.range));
+      });
+    } else if (c.value.kind === "duration-mode") {
+      seg.toks.forEach((t, i) => {
+        if (t.text !== "stretch" || i + 1 >= seg.toks.length) return;
+        const fracTok = seg.toks[i + 1];
+        const [v, ok] = numericValue(fracTok.text);
+        if (ok && (v <= 0 || v > 1))
+          diags.push({ severity: "error", code: "clause-out-of-range",
+            message: `stretch fraction must be over 0 and at most 1, not ${fracTok.text}`,
+            line: fracTok.line, col: fracTok.col });
+      });
+    }
+  }
+  diags.sort((a, b) => a.line - b.line || a.col - b.col ||
+                       (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
+  return diags;
+}
+
+function clauseScalarAt(tables, lt, offset) {
+  const pl = analyzePrimLine(tables, lt);
+  if (!pl) return null;
+  for (const seg of pl.segs) {
+    const tok = seg.toks.find((t) => offset >= t.start && offset <= t.end);
+    if (!tok) continue;
+    if (seg.clause?.value) {
+      if (["scalar", "duration-mode"].includes(seg.clause.value.kind))
+        return seg.clause.value;
+      if (seg.clause.value.kind === "coord-pair") {
+        let idx = 0;
+        for (const nt of seg.toks) {
+          if (nt.start === tok.start) break;
+          if (isNumberToken(nt.text)) idx++;
+        }
+        return (seg.clause.value.components || [])[idx] || null;
+      }
+      return null;
+    }
+    if (seg.kind === "value") return rangedScalar(pl.prim.value);
+    return null;
+  }
+  return null;
+}
+
 export function continuations(tables, text, caret) {
   const toks = scan(tables, text);
   const line = text.slice(0, caret).split("\n").length;
@@ -287,6 +925,17 @@ export function continuations(tables, text, caret) {
   const out = [];
   const addPrims = () => {
     for (const p of tables.prims) {
+      if (p.value) {
+        /* clause-shaped prim: composite insert is the declared
+           value example, never a slot name (§16). */
+        const ex = p.value.example || "";
+        const insert = `${p.name}: ${ex}`;
+        out.push({ kind: "prim", name: p.name, insertText: insert,
+                   selectSpan: ex ? [p.name.length + 2, insert.length]
+                                  : undefined,
+                   docs: p.description });
+        continue;
+      }
       const slots = p.slots || [];
       const first = slots.find((s) => "default" in s && s.default !== null &&
                                       s.default !== undefined) || slots[0];
@@ -351,6 +1000,8 @@ export function continuations(tables, text, caret) {
     if (p) { prim = p; primIdx = i; break; }
   }
   if (prim) {
+    if (clausesOf(tables).length && prim.value)
+      return clauseContinuations(tables, before, prim);
     const slotItemsFor = (s) => {
       const vals = slotValues(tables, s);
       if (vals.length)
@@ -424,6 +1075,11 @@ export function docsAtCaret(tables, text, caret) {
     return { found: true, kind: "blend", name, label: "blend " + name,
              docs: blends.find((e) => e.name === name).description || "",
              listKind: "blends", list: enumList(tables, "blends", name) };
+  if (clausesOf(tables).length) {
+    const clauseDocs = clauseDocsAtCaret(
+      tables, toks.filter((x) => x.line === tok.line), tok);
+    if (clauseDocs) return clauseDocs;
+  }
   const kwName = ["(", ")", ":"].includes(tok.text) ? "parens"
     : tok.text.startsWith("$") && tok.text.length > 1 ? "$" : name;
   const k = keywordByName(tables, kwName);
@@ -525,7 +1181,11 @@ export function diagnostics(tables, text) {
       }
     }
     if (!prim) for (const t of lt) { prim = primByName(tables, t.text); if (prim) break; }
-    if (prim) {
+    if (prim && clausesOf(tables).length && prim.value) {
+      /* clause-shaped surface: slots are internal model fields,
+         not dsl tokens; clause diagnostics apply (§16). */
+      diags.push(...clauseDiagnostics(tables, lt));
+    } else if (prim) {
       const slots = Object.fromEntries((prim.slots || []).map((s) => [s.name, s]));
       for (let i = 0; i + 1 < lt.length; i++) {
         const s = slots[lt[i].text];
@@ -781,6 +1441,25 @@ export function nudge(tables, text, caret, direction = 1, coarse = false) {
     }
     opts.range = [lo ?? null, hi ?? null];
   }
+  /* clause numbers step and clamp by their declared scalar spec
+     (§16.3); written form still rules the step. */
+  if (clausesOf(tables).length) {
+    const scalar = clauseScalarAt(
+      tables, toks.filter((t) => t.line === line), span.start);
+    if (scalar) {
+      if (scalar.step != null && !span.fraction &&
+          span.form === "decimal" && span.decimals === 0)
+        opts.intStep = scalar.step;
+      if (scalar.range) {
+        let { min: lo, max: hi } = scalar.range;
+        if (span.unit === "%" && scalar.percent) {
+          lo = lo != null ? lo * 100 : null;
+          hi = hi != null ? hi * 100 : null;
+        }
+        opts.range = [lo ?? null, hi ?? null];
+      }
+    }
+  }
   const replacement = stepNumberText(span.text, direction, opts);
   /* fixture contract: a clamped nudge still reports found with the
      (unchanged) replacement text. */
@@ -823,7 +1502,9 @@ export function query(tables, q) {
     }
     case "number-span": return numberSpanAt(tables, text, caret);
     case "correction":
-      return { suggestion: correction(q.name || "", q.candidates || []) };
+      return { suggestion: correction(
+        q.name || "",
+        q.candidates?.length ? q.candidates : correctionCandidates(tables)) };
     case "rename":
       return rename(tables, text, q.name || "", q.newName || "",
                     { namePositions: !!q.namePositions });

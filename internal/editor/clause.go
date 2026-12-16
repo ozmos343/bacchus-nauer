@@ -940,4 +940,3 @@ func primValueExample(p *decl.Prim) string {
 	}
 	return p.Value.Example
 }
-

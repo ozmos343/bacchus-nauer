@@ -835,7 +835,13 @@ export function query(tables, q) {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+/* cli entry, node only: the guard must not touch `process`
+   unguarded — this same file is vendored into browser ides,
+   where `process` does not exist and a bare reference throws
+   at module evaluation, killing every editor service that
+   imports it (gigglebitch preview smoke, 2026-12-15). */
+if (typeof process !== "undefined" && process.argv?.[1] &&
+    import.meta.url === `file://${process.argv[1]}`) {
   const { TABLES } = await import(
     new URL(process.argv[2], `file://${process.cwd()}/`).href);
   let input = "";

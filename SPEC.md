@@ -2019,3 +2019,60 @@ known accepted deviations at flip time: §14.3 declared list
 bot cheat sheet hand sections, serializer written-form losses,
 underscore-spelling reference-validate divergence, snippets
 no in-file stamp, kinesys extension unversioned tree).
+
+### 15.3 browser smoke failure + fix record (2026-12-15)
+
+the §15.2 precondition ran 2026-12-15 18:10–18:21 cst and
+failed substantially. gigglebitch preview loaded, diagnostics
+and blend/alias docs worked, but autocomplete never appeared,
+docs strip was empty on prim/param names, number nudging and
+panel rename were no-ops. kinesys `/playground` rendered blank
+(theme button + empty iframe only), editor unreachable.
+
+one root cause for all of it, swap-caused, not pre-existing:
+the vendored js driver ended with an unguarded node cli entry,
+`if (import.meta.url === \`file://${process.argv[1]}\`)`.
+browsers have no `process`, so module evaluation threw
+`ReferenceError: process is not defined` before any swapped
+service could answer. gigglebitch services hit their empty
+paths silently; the kinesys bundle died before first render
+(theme script, loaded separately, still worked — exactly the
+observed dom). curl/node verification missed it because node
+has a `process`; fixture parity was green while the browser
+was broken. lesson recorded: driver artifacts need a
+browser-host evaluation test (no `process` global), not only
+node-host fixtures.
+
+fixes, all pushed, previews only, prod untouched:
+- bacchus-nauer `3e4a4d7`: js driver cli entry guarded
+  (`typeof process !== "undefined"`), no algorithm change;
+  62 fixtures still green js-vs-python.
+- gigglebitch (vercel-apps): vendored driver refreshed
+  byte-identical, `bacchus-ready` event revives half-typed
+  completion/docs/spinner when the module lands, rename while
+  loading says so; pre-existing main-row `+` ×10 bug fixed
+  (shift is how `+` is typed; ×10 via +/− is numpad now).
+  dom/event regression tests at the wiring seam: frontend
+  harness 654 → 673/0. preview
+  https://gigglebitch-1e3ykv1w9-ozmos.vercel.app, authed curl
+  + node browser-sim proof (served driver/tables
+  byte-identical, process-less load answers
+  continuations/docs/step/rename).
+- kinesys (vercel-apps): vendored driver refreshed
+  byte-identical to canonical, playground rebuilt; bundle
+  smoke test evaluates the built bundle browser-style
+  (jsdom, `process` undefined) — renders, pill present, no
+  throw — 11/11; editor-services tests 17 → 22/22. preview
+  https://kinesys-evv60fkl1-ozmos.vercel.app, authed curl
+  proof (`/playground` 200, bundle sha256 identical to local
+  build, served bundle renders in jsdom harness). prod still
+  serves the pre-swap bundle, verified after deploy.
+
+deploy checklist §15.2 stands, with new preview urls above.
+precondition now: real-browser re-smoke of both new previews
+(gigglebitch completion/tab-accept, prim+param docs, nudge
+0.35→0.36 / 35%→36% / fraction steps, panel rename;
+kinesys playground renders + pill, correction, seven easing
+completions, stepping incl. no-step in strings/comments), or
+oz explicitly accepts tests+curl+node proof. no prod flips
+until then.

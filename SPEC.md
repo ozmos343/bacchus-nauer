@@ -1924,3 +1924,98 @@ oz commissioned "do the consolidation fixes then build slice one"
   oz's.
 - package distribution (§11.2) still open: sibling-checkout binary +
   checked-in artifacts carried slice 1; third consumer forces it.
+
+## 15. gap-closure record + deploy readiness (2026-12-15)
+
+oz held the prod deploy 2026-12-15 ~17:10 cst: "before we deploy
+it we should make sure it supports all the things properly." no
+prod deploys or canonical flips happened in this work. every §14.3
+gap was closed wired-and-proven (§14.3 records each with evidence):
+vscode grammars/snippets at hand parity, llm prompts wired at
+content parity, gigglebitch `primitives.json` generated
+consumer-shaped with clean-checkout frontend proof (647), ide
+editor-services swapped where the driver covers (preview-deployed,
+asset-serving under rewrites proven, browser smoke owed),
+ease-in-cubic + snap supported end to end (additive, tacitus's
+interpretation), kinesys python serializer built with round-trip
+contract. housekeeping: tracked `__pycache__` untracked +
+gitignored. package distribution remains open and genuinely
+unforced: two consumers, sibling-checkout generator + checked-in
+artifacts + drift tests carry it; a third consumer or an external
+user forces packaging, neither exists yet.
+
+### 15.1 derivation-table audit (§5, row by row, both languages)
+
+- python driver: wired both (gigglebitch parser tables, kinesys
+  parser constants/contexts/server tables). proven suites + drift.
+- javascript/typescript driver: wired both ides (tables + editor
+  services per §14.3 gap 4 inventory; declared deviations named
+  there: gigglebitch context dispatch/sub-arg rename/diagnostics
+  authority, kinesys completion machines/diagnostics).
+- registry endpoint payload: gigglebitch wired
+  (`GET /builder/primitives` serves generated consumer-shaped
+  payload + custom-palette splice). kinesys `GET /prims` easings
+  derive; prim overlay phrasing is still hand presentation data —
+  declared deviation, fix is a kinesys `registry` projection.
+- cheat sheet: generated + wired both (gigglebitch api; kinesys
+  generated artifact; bot cheat sheet stays hand, bot-specific
+  sections — declared).
+- llm prompt + help: generated + wired both builders, content
+  parity reported §14.3, drift-covered.
+- vscode grammar + snippets: generated + wired both, hand parity
+  proven, vsix repackaged (gigglebitch 0.1.2, kinesys 0.2.1;
+  packaged vsix grammar stamp may lag declaration hash by one
+  restamp, vocabulary identical — repackage on release).
+- copilot instructions: generated both.
+- docs-at-caret data: gigglebitch ide swapped to driver;
+  kinesys ide has no docs strip surface (absence, not deviation).
+- conformance fixtures: 62 cases (gigglebitch 28, kinesys 34)
+  green on go reference + python driver + js driver.
+
+local service proof (2026-12-15, uvicorn local, curl): gigglebitch
+`POST /dsl/validate` valid + invalid (stable code `unknown-prim`,
+did-you-mean) + `GET /builder/primitives` serve; kinesys
+`POST /dsl/validate` `@oz/the slam` → valid + deferred-namespace
+warning (namespace fix proven at http layer), `@system/` unknown
+→ error listing library, snap easing validates, `GET /prims`
+easings list seven. proof level: local http, not prod.
+
+### 15.2 deploy checklist for oz (exact steps, in order)
+
+preconditions: real-browser smoke of both ide previews (§14.3
+gap 4 script; deployment protection on, sign into vercel first),
+or accept node+curl proof level explicitly.
+
+1. kinesys-service: `./deploy.sh` from `~/workspace/kinesys-service`
+   (branch background-layer-0.9.8). changes live: namespace fix,
+   generated tables, easings seven + renderer, serializer,
+   generated prompt/help. verify: `GET /prims` easings = seven;
+   validate `@oz/the slam` warns deferred; smoke render one job.
+   rollback: redeploy previous commit (rsync + restart, no schema
+   migration; staging-plan format unchanged, easings additive).
+2. gigglebitch api: engine reinstall from gigglebitch-core main +
+   api restart (existing deploy path). changes live: generated
+   primitives/prompt/help/cheat sheet, stable diagnostic codes
+   (additive), bot `/dsl` sheet from generated artifact (shorter).
+   verify: `POST /dsl/validate` valid/invalid shapes unchanged +
+   diagnostics codes; `GET /builder/primitives` hash fields
+   present; builder session smoke. rollback: reinstall previous
+   engine commit + restart; validate shape is backward compatible.
+3. gigglebitch ide prod deploy (vercel-apps gigglebitch, prod
+   target): driver editor services + generated tables live.
+   verify on canonical domain: completion/docs/nudge/rename smoke,
+   preview pill absent. rollback: vercel promote previous
+   deployment.
+4. kinesys ide prod deploy (vercel-apps kinesys, prod target):
+   driver correction/span/stepping + seven easings live. verify
+   playground smoke incl. snap/ease-in-cubic round-trip; pill
+   absent. rollback: vercel promote previous deployment.
+5. vscode extensions: publish/tag gigglebitch-vscode 0.1.2 +
+   kinesys-dsl 0.2.1 when ready (release workflow packages on
+   tag); not blocking service/ide flips.
+
+known accepted deviations at flip time: §14.3 declared list
+(driver capability gaps named per ide, kinesys /prims overlay,
+bot cheat sheet hand sections, serializer written-form losses,
+underscore-spelling reference-validate divergence, snippets
+no in-file stamp, kinesys extension unversioned tree).

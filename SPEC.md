@@ -2168,3 +2168,14 @@ no rollbacks executed; no surface needed a second attempt.
 remaining: prod browser smoke of both canonical ides (parent),
 vscode extension publish 0.1.2 + 0.2.1 (oz, non-blocking),
 builder harness tunnel emptiness to investigate separately.
+
+prod browser smoke, 2026-12-15 19:38–19:42 cst, canonical
+urls, real browser: all 8 checks pass. glitch.casuconsulto.click:
+renders, no preview pill, completion + tab composite insert,
+prim + param docs, nudging 0.35→0.36 / 35%→36%, rename
+soft→mist definition + uses. kinesys.casuconsulto.click/playground:
+renders direct + reload, no pill, correction ease-out-bak→
+ease-out-back, exactly seven easing completions, stepping
+0.35s→0.36s / 50%→51% / 1/8→1/4→3/8, no stepping in
+strings/comments. batch closed; remaining vscode publish
+(oz) + builder harness tunnel investigation.

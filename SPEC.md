@@ -2076,3 +2076,16 @@ kinesys playground renders + pill, correction, seven easing
 completions, stepping incl. no-step in strings/comments), or
 oz explicitly accepts tests+curl+node proof. no prod flips
 until then.
+
+re-smoke result, 2026-12-15 18:30–18:36 cst, real browser,
+both previews: all checks pass. gigglebitch: pill, completion
+dropdown + tab composite insert with focus kept, prim + param
+docs strip, nudging 0.35→0.36 / 35%→36% / 1/8→1/4 / 1/4→1/2,
+panel rename soft→mist rewriting definition + all uses.
+kinesys: playground renders direct, reload, and via home link,
+pill present; correction ease-out-bak→ease-out-back accepted;
+exactly seven easing completions incl. ease-in-cubic + snap;
+stepping 0.35s→0.36s, 50%→51%, 1/8→1/4→3/8, no stepping in
+strings/comments. console itself not directly observed (harness
+limit); no error overlays or blank states. precondition met;
+deploy checklist §15.2 is oz's to flip.

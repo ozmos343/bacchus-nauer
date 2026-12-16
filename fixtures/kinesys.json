@@ -182,53 +182,6 @@
       "op": "validate"
     },
     {
-      "expect": {
-        "diagnostics": [
-          {
-            "code": "out-of-range",
-            "severity": "error"
-          }
-        ],
-        "valid": false
-      },
-      "id": "slot-out-of-range",
-      "input": "opacity o0 2",
-      "op": "validate"
-    },
-    {
-      "expect": {
-        "diagnostics": [
-          {
-            "code": "unknown-enum-value",
-            "severity": "error"
-          }
-        ],
-        "valid": false
-      },
-      "id": "content-mode-unknown",
-      "input": "content mode bogus",
-      "op": "validate"
-    },
-    {
-      "caret": 10,
-      "expect": {
-        "continuationsExclude": [
-          "o0",
-          "mode"
-        ],
-        "continuationsInclude": [
-          "a0",
-          "a1",
-          "pivotX",
-          "pivotY",
-          "ease"
-        ]
-      },
-      "id": "caret-prim-slots",
-      "input": "rotation: ",
-      "op": "continuations"
-    },
-    {
       "caret": 22,
       "expect": {
         "continuationsExclude": [
@@ -266,21 +219,6 @@
       },
       "id": "caret-line-start",
       "input": "",
-      "op": "continuations"
-    },
-    {
-      "caret": 13,
-      "expect": {
-        "continuationsInclude": [
-          "upper",
-          "lower",
-          "swap",
-          "replace",
-          "regex"
-        ]
-      },
-      "id": "caret-content-mode-values",
-      "input": "content mode ",
       "op": "continuations"
     },
     {
@@ -402,6 +340,582 @@
       "id": "docs-easing-snap",
       "input": "opacity: 0 -> 1, ease snap",
       "op": "docs"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "out-of-range",
+            "severity": "error"
+          }
+        ],
+        "valid": false
+      },
+      "id": "prim-value-out-of-range",
+      "input": "opacity: 0 -> 2, stretch",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnosticCodes": [],
+        "valid": true
+      },
+      "id": "content-swap-asset-valid",
+      "input": "content: swap to asset pony, stretch",
+      "op": "validate"
+    },
+    {
+      "caret": 10,
+      "expect": {
+        "continuationsExclude": [
+          "a0",
+          "a1",
+          "pivotX",
+          "pivotY",
+          "ease",
+          "hold"
+        ],
+        "continuationsInclude": [
+          "pivot",
+          "-38deg -> 0deg"
+        ]
+      },
+      "id": "caret-rotation-prefix-value",
+      "input": "rotation: ",
+      "op": "continuations"
+    },
+    {
+      "caret": 9,
+      "expect": {
+        "continuationsExclude": [
+          "mode",
+          "upper",
+          "swapText"
+        ],
+        "continuationsInclude": [
+          "replace",
+          "swap"
+        ]
+      },
+      "id": "caret-content-value-leads",
+      "input": "content: ",
+      "op": "continuations"
+    },
+    {
+      "caret": 17,
+      "expect": {
+        "continuationsExclude": [
+          "a0",
+          "o0",
+          "pivot",
+          "ease-in-quad"
+        ],
+        "continuationsInclude": [
+          "duration",
+          "stretch",
+          "ease",
+          "hold",
+          "stagger",
+          "on",
+          "offset",
+          "pair",
+          "linear",
+          "snap",
+          "ease-out-back",
+          "ease-in-cubic"
+        ]
+      },
+      "id": "clause-after-comma",
+      "input": "opacity: 0 -> 1, ",
+      "op": "continuations"
+    },
+    {
+      "caret": 34,
+      "expect": {
+        "continuationsExclude": [
+          "hold",
+          "ease",
+          "snap",
+          "linear"
+        ],
+        "continuationsInclude": [
+          "duration",
+          "stagger",
+          "on",
+          "offset",
+          "pair"
+        ]
+      },
+      "id": "clause-present-excluded",
+      "input": "opacity: 0 -> 1, hold 0.2s, snap, ",
+      "op": "continuations"
+    },
+    {
+      "caret": 9,
+      "expect": {
+        "continuationsExclude": [
+          "hold",
+          "k0",
+          "ease"
+        ],
+        "continuationsInclude": [
+          "pair",
+          "0px -> -2px"
+        ]
+      },
+      "id": "clause-prefix-pair",
+      "input": "kerning: ",
+      "op": "continuations"
+    },
+    {
+      "caret": 30,
+      "expect": {
+        "continuationsExclude": [
+          "pivot",
+          "hold",
+          "ease"
+        ],
+        "continuationsInclude": [
+          "-38deg -> 0deg"
+        ]
+      },
+      "id": "clause-after-prefix-comma",
+      "input": "rotation: pivot (50%, -120%), ",
+      "op": "continuations"
+    },
+    {
+      "caret": 22,
+      "expect": {
+        "continuationsExclude": [
+          "stagger"
+        ],
+        "continuationsInclude": [
+          "e.g. 0.2s"
+        ]
+      },
+      "id": "clause-hold-value",
+      "input": "opacity: 0 -> 1, hold ",
+      "op": "continuations"
+    },
+    {
+      "caret": 26,
+      "expect": {
+        "continuationsExclude": [
+          "x",
+          "x0"
+        ],
+        "continuationsInclude": [
+          "y",
+          "duration",
+          "hold",
+          "snap"
+        ]
+      },
+      "id": "position-axis-continuations",
+      "input": "position: x 0px -> 120px, ",
+      "op": "continuations"
+    },
+    {
+      "caret": 18,
+      "expect": {
+        "docsContains": "hold after",
+        "found": true
+      },
+      "id": "docs-clause-hold",
+      "input": "opacity: 0 -> 1, hold 0.2s",
+      "op": "docs"
+    },
+    {
+      "caret": 24,
+      "expect": {
+        "docsContains": "hold after",
+        "found": true
+      },
+      "id": "docs-clause-hold-value",
+      "input": "opacity: 0 -> 1, hold 0.2s",
+      "op": "docs"
+    },
+    {
+      "caret": 18,
+      "expect": {
+        "docsContains": "fraction of the window",
+        "found": true
+      },
+      "id": "docs-clause-stagger",
+      "input": "opacity: 0 -> 1, stagger 35%",
+      "op": "docs"
+    },
+    {
+      "caret": 11,
+      "expect": {
+        "docsContains": "pivot point",
+        "found": true
+      },
+      "id": "docs-clause-pivot",
+      "input": "rotation: pivot (50%, -120%), -38deg -> 0deg",
+      "op": "docs"
+    },
+    {
+      "caret": 24,
+      "expect": {
+        "docsContains": "pivot point",
+        "found": true
+      },
+      "id": "docs-clause-pivot-coords",
+      "input": "rotation: pivot (50%, -120%), -38deg -> 0deg",
+      "op": "docs"
+    },
+    {
+      "caret": 10,
+      "expect": {
+        "docsContains": "kerning prefix",
+        "found": true
+      },
+      "id": "docs-clause-pair-prefix",
+      "input": "kerning: pair \"av\", 0px -> -2px",
+      "op": "docs"
+    },
+    {
+      "caret": 33,
+      "expect": {
+        "docsContains": "anchor offset",
+        "found": true
+      },
+      "id": "docs-clause-offset-value",
+      "input": "opacity: 0 -> 1, offset (10px, -5px)",
+      "op": "docs"
+    },
+    {
+      "caret": 10,
+      "expect": {
+        "docsContains": "morph",
+        "found": true
+      },
+      "id": "docs-prim-value-content",
+      "input": "content: replace \"old\" with \"new\" morph chars",
+      "op": "docs"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "unknown-clause",
+            "line": 1,
+            "severity": "error",
+            "suggestion": "hold"
+          }
+        ],
+        "valid": false
+      },
+      "id": "clause-unknown-suggests",
+      "input": "opacity: 0 -> 1, hld 0.2s",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "unknown-clause",
+            "line": 1,
+            "severity": "error"
+          }
+        ],
+        "valid": false
+      },
+      "id": "clause-unknown-bogus",
+      "input": "opacity: 0 -> 1, bogus 3",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "duplicate-clause",
+            "line": 1,
+            "severity": "error"
+          }
+        ],
+        "valid": false
+      },
+      "id": "clause-duplicate",
+      "input": "opacity: 0 -> 1, hold 0.2s, hold 0.3s",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "clause-out-of-range",
+            "line": 1,
+            "severity": "error"
+          }
+        ],
+        "valid": false
+      },
+      "id": "clause-stagger-out-of-range",
+      "input": "opacity: 0 -> 1, stagger 1.5",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "clause-out-of-range",
+            "line": 1,
+            "severity": "error"
+          }
+        ],
+        "valid": false
+      },
+      "id": "clause-stagger-percent-out-of-range",
+      "input": "opacity: 0 -> 1, stagger 150%",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "unknown-enum-value",
+            "line": 1,
+            "severity": "error",
+            "suggestion": "ease-out-back"
+          }
+        ],
+        "valid": false
+      },
+      "id": "clause-bare-easing-unknown",
+      "input": "opacity: 0 -> 1, ease-out-bak",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "unknown-enum-value",
+            "line": 1,
+            "severity": "error",
+            "suggestion": "ease-out-back"
+          }
+        ],
+        "valid": false
+      },
+      "id": "clause-lead-easing-unknown",
+      "input": "opacity: 0 -> 1, ease ease-out-bak",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "missing-clause-value",
+            "line": 1,
+            "severity": "error"
+          }
+        ],
+        "valid": false
+      },
+      "id": "clause-missing-value",
+      "input": "opacity: 0 -> 1, hold",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "missing-clause-value",
+            "line": 1,
+            "severity": "error"
+          }
+        ],
+        "valid": false
+      },
+      "id": "clause-missing-fixed-value",
+      "input": "opacity: 0 -> 1, fixed",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "clause-out-of-range",
+            "line": 1,
+            "severity": "error"
+          }
+        ],
+        "valid": false
+      },
+      "id": "clause-stretch-fraction-out-of-range",
+      "input": "opacity: 0 -> 1, stretch 3/2",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnostics": [
+          {
+            "code": "unknown-clause",
+            "line": 1,
+            "severity": "error"
+          }
+        ],
+        "valid": false
+      },
+      "id": "clause-pivot-trailing-unknown",
+      "input": "rotation: -38deg -> 0deg, pivot (50%, 50%)",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnosticCodes": [],
+        "valid": true
+      },
+      "id": "clause-list-full-valid",
+      "input": "rotation: pivot (50%, -120%), -38deg -> 0deg, 0.35s fixed, ease-out-back, hold 0.2s, stagger 35%, on word[3], offset (10px, -5px)",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnosticCodes": [],
+        "valid": true
+      },
+      "id": "content-replace-valid",
+      "input": "content: replace \"old\" with \"new\" morph chars, stretch, snap",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnosticCodes": [],
+        "valid": true
+      },
+      "id": "position-axes-valid",
+      "input": "position: x 0px -> 120px, y 180px -> 0px, 0.3s fixed",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnosticCodes": [],
+        "valid": true
+      },
+      "id": "position-tuple-valid",
+      "input": "position: (0px, 180px) -> (120px, 0px), stretch",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnosticCodes": [],
+        "valid": true
+      },
+      "id": "scale-axes-valid",
+      "input": "scale: x 1.4 -> 1.0, y 0.8 -> 1.0, stretch 1/2",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnosticCodes": [],
+        "valid": true
+      },
+      "id": "kerning-pair-prefix-and-trailing-valid",
+      "input": "kerning: pair \"av\", 0px -> -2px, pair \"va\", stretch",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnosticCodes": [],
+        "valid": true
+      },
+      "id": "trailing-pair-any-prim-valid",
+      "input": "opacity: 0 -> 1, pair \"av\", stretch",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "diagnosticCodes": [],
+        "valid": true
+      },
+      "id": "target-first-clauses-valid",
+      "input": "skew chars of word[2], -12deg -> 0deg, 0.3s fixed, hold 0.2s",
+      "op": "validate"
+    },
+    {
+      "expect": {
+        "suggestion": "ease-out-back"
+      },
+      "id": "correction-bare-easing",
+      "input": "",
+      "name": "ease-out-bak",
+      "op": "correction"
+    },
+    {
+      "expect": {
+        "suggestion": "hold"
+      },
+      "id": "correction-clause-lead",
+      "input": "",
+      "name": "hld",
+      "op": "correction"
+    },
+    {
+      "expect": {
+        "suggestion": "stagger"
+      },
+      "id": "correction-stagger-lead",
+      "input": "",
+      "name": "staggr",
+      "op": "correction"
+    },
+    {
+      "caret": 24,
+      "direction": 1,
+      "expect": {
+        "found": true,
+        "replacement": "0.3s"
+      },
+      "id": "nudge-clause-hold",
+      "input": "opacity: 0 -> 1, hold 0.2s",
+      "op": "nudge"
+    },
+    {
+      "caret": 27,
+      "direction": 1,
+      "expect": {
+        "found": true,
+        "replacement": "36%"
+      },
+      "id": "nudge-clause-stagger-percent",
+      "input": "opacity: 0 -> 1, stagger 35%",
+      "op": "nudge"
+    },
+    {
+      "caret": 27,
+      "direction": 1,
+      "expect": {
+        "found": true,
+        "replacement": "100%"
+      },
+      "id": "nudge-clause-stagger-clamp",
+      "input": "opacity: 0 -> 1, stagger 100%",
+      "op": "nudge"
+    },
+    {
+      "caret": 33,
+      "direction": 1,
+      "expect": {
+        "found": true,
+        "replacement": "-4px"
+      },
+      "id": "nudge-clause-offset-coord",
+      "input": "opacity: 0 -> 1, offset (10px, -5px)",
+      "op": "nudge"
+    },
+    {
+      "caret": 24,
+      "direction": 1,
+      "expect": {
+        "found": true,
+        "replacement": "-119%"
+      },
+      "id": "nudge-clause-pivot-coord",
+      "input": "rotation: pivot (50%, -120%), -38deg -> 0deg",
+      "op": "nudge"
     }
   ],
   "language": "kinesys"

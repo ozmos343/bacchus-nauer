@@ -1,5 +1,278 @@
 {
   "bacchus": 1,
+  "clauses": [
+    {
+      "cardinality": "optional",
+      "contexts": [
+        "strategy",
+        "playbook",
+        "section",
+        "create",
+        "build",
+        "on-target"
+      ],
+      "description": "duration clause: 0.35s fixed (fixed seconds from the unit's sung start; a bare 0.35s means fixed), stretch [1/2] (across the unit's sung duration, optionally a fraction of the window), or the wordy over forms (over 0.35s fixed, over stretch); a bare fixed with no value is an error. omitted means stretch",
+      "example": "0.35s fixed",
+      "id": "duration",
+      "lead": [
+        "over",
+        "stretch"
+      ],
+      "name": "duration",
+      "position": "trailing",
+      "value": {
+        "default": "stretch",
+        "kind": "duration-mode",
+        "step": 0.05,
+        "unit": "s"
+      }
+    },
+    {
+      "cardinality": "optional",
+      "contexts": [
+        "strategy",
+        "playbook",
+        "section",
+        "create",
+        "build",
+        "on-target"
+      ],
+      "description": "easing clause: ease <name> or a bare easing name in the clause list; hyphens or underscores; omitted means linear",
+      "example": "ease ease-out-back",
+      "id": "ease",
+      "lead": [
+        "ease",
+        "easing"
+      ],
+      "name": "ease",
+      "position": "trailing",
+      "value": {
+        "bare": true,
+        "default": "linear",
+        "kind": "enum",
+        "valuesRef": "easings"
+      }
+    },
+    {
+      "cardinality": "optional",
+      "contexts": [
+        "strategy",
+        "playbook",
+        "section",
+        "create",
+        "build",
+        "on-target"
+      ],
+      "description": "hold after the tween before the next move; omitted means no hold",
+      "example": "hold 0.2s",
+      "id": "hold",
+      "lead": [
+        "hold"
+      ],
+      "name": "hold",
+      "position": "trailing",
+      "value": {
+        "default": 0,
+        "kind": "scalar",
+        "range": {
+          "min": 0
+        },
+        "step": 0.05,
+        "type": "duration",
+        "unit": "s"
+      }
+    },
+    {
+      "cardinality": "optional",
+      "contexts": [
+        "strategy",
+        "playbook",
+        "section",
+        "create",
+        "build",
+        "on-target"
+      ],
+      "description": "starts spread across that fraction of the window, 0..1 or a percent, never an absolute delay; omitted means no stagger",
+      "example": "stagger 35%",
+      "id": "stagger",
+      "lead": [
+        "stagger"
+      ],
+      "name": "stagger",
+      "position": "trailing",
+      "value": {
+        "default": 0,
+        "kind": "scalar",
+        "percent": true,
+        "range": {
+          "max": 1,
+          "min": 0
+        },
+        "step": 0.05,
+        "type": "float"
+      }
+    },
+    {
+      "cardinality": "optional",
+      "contexts": [
+        "strategy",
+        "playbook",
+        "section",
+        "create",
+        "build",
+        "on-target"
+      ],
+      "description": "target clause: on <target> aims this prim at one addressed unit instead of the enclosing target",
+      "example": "on word[3]",
+      "id": "on",
+      "lead": [
+        "on"
+      ],
+      "name": "on",
+      "position": "trailing",
+      "value": {
+        "kind": "target"
+      }
+    },
+    {
+      "cardinality": "optional",
+      "contexts": [
+        "strategy",
+        "playbook",
+        "section",
+        "create",
+        "build",
+        "on-target"
+      ],
+      "description": "anchor offset (x, y) in px or %",
+      "example": "offset (10px, -5px)",
+      "id": "offset",
+      "lead": [
+        "offset"
+      ],
+      "name": "offset",
+      "position": "trailing",
+      "value": {
+        "components": [
+          {
+            "default": 0,
+            "kind": "scalar",
+            "step": 1,
+            "type": "float",
+            "units": [
+              "px",
+              "%"
+            ]
+          },
+          {
+            "default": 0,
+            "kind": "scalar",
+            "step": 1,
+            "type": "float",
+            "units": [
+              "px",
+              "%"
+            ]
+          }
+        ],
+        "kind": "coord-pair"
+      }
+    },
+    {
+      "cardinality": "optional",
+      "contexts": [
+        "strategy",
+        "playbook",
+        "section",
+        "create",
+        "build",
+        "on-target"
+      ],
+      "description": "pair clause: pair \"av\" sets the letter pair whose gap moves; accepted trailing on any prim line — on kerning it is the same pair the prefix form sets",
+      "example": "pair \"av\"",
+      "id": "pair",
+      "lead": [
+        "pair"
+      ],
+      "name": "pair",
+      "position": "trailing",
+      "value": {
+        "kind": "string"
+      }
+    },
+    {
+      "cardinality": "optional",
+      "contexts": [
+        "strategy",
+        "playbook",
+        "section",
+        "create",
+        "build",
+        "on-target"
+      ],
+      "description": "pivot point (x, y) in px or % of the target's box, before the value; outside 0-100% is a swing/slam; omitted means the center",
+      "example": "pivot (50%, -120%),",
+      "id": "pivot",
+      "lead": [
+        "pivot"
+      ],
+      "name": "pivot",
+      "position": "prefix",
+      "prims": [
+        "rotation"
+      ],
+      "value": {
+        "components": [
+          {
+            "default": 50,
+            "kind": "scalar",
+            "step": 1,
+            "type": "float",
+            "units": [
+              "px",
+              "%"
+            ]
+          },
+          {
+            "default": 50,
+            "kind": "scalar",
+            "step": 1,
+            "type": "float",
+            "units": [
+              "px",
+              "%"
+            ]
+          }
+        ],
+        "kind": "coord-pair"
+      }
+    },
+    {
+      "cardinality": "optional",
+      "contexts": [
+        "strategy",
+        "playbook",
+        "section",
+        "create",
+        "build",
+        "on-target"
+      ],
+      "description": "kerning prefix: pair \"av\" before the value names the letter pair whose gap moves; omitted means uniform spacing, i.e. tracking",
+      "example": "pair \"av\",",
+      "id": "pair-prefix",
+      "lead": [
+        "pair"
+      ],
+      "name": "pair",
+      "position": "prefix",
+      "prims": [
+        "kerning"
+      ],
+      "value": {
+        "kind": "string"
+      }
+    }
+  ],
   "contexts": {
     "build": {
       "nesting": [
@@ -288,7 +561,7 @@
       {
         "id": "keyword",
         "scope": "keyword.control",
-        "vocabulary": "keywords"
+        "vocabulary": "keywords+clauses"
       },
       {
         "id": "prim-name",
@@ -1470,6 +1743,16 @@
   },
   "statementShapes": [
     {
+      "clauseOrder": "any",
+      "clauses": [
+        "duration",
+        "ease",
+        "hold",
+        "stagger",
+        "on",
+        "offset",
+        "pair"
+      ],
       "contexts": [
         "strategy",
         "playbook",
@@ -1479,7 +1762,7 @@
         "on-target"
       ],
       "docs": {
-        "description": "colon form: <prim>: <value> [, <clause>]* — the clause list is any-order, comma-separated (duration, easing, hold, stagger, on, offset)",
+        "description": "colon form: <prim>: <value> [, <clause>]* — the clause list is any-order, comma-separated (duration, easing, hold, stagger, on, offset, pair), declared in clauses[]",
         "example": "opacity: 0 -> 1, stretch"
       },
       "id": "prim-colon",
@@ -1494,6 +1777,16 @@
       ]
     },
     {
+      "clauseOrder": "any",
+      "clauses": [
+        "duration",
+        "ease",
+        "hold",
+        "stagger",
+        "on",
+        "offset",
+        "pair"
+      ],
       "contexts": [
         "strategy",
         "playbook",
@@ -1528,7 +1821,7 @@
         "on-target"
       ],
       "docs": {
-        "description": "trailing clauses on a prim line, any order: duration (0.35s fixed | stretch [1/2] | over ...), easing (bare name or ease <name>), hold <d>, stagger <0..1>, on <target>, offset (x, y). defaults: stretch, linear, hold 0s, no stagger",
+        "description": "trailing clauses on a prim line, any order, declared in clauses[]: duration (0.35s fixed | stretch [1/2] | over ...), easing (bare name or ease <name>), hold <d>, stagger <0..1>, on <target>, offset (x, y), pair \"av\". defaults: stretch, linear, hold 0s, no stagger",
         "example": "scale: 1.4 -> 1.0, 0.35s fixed, ease-out-back"
       },
       "id": "clause-list",
@@ -1540,6 +1833,17 @@
       }
     },
     {
+      "binding": {
+        "kind": "invocation",
+        "nameForm": "quoted",
+        "namePosition": "after-as",
+        "order": "forward-refs",
+        "referencedBy": [
+          "link-name",
+          "when-name"
+        ],
+        "scope": "body"
+      },
       "contexts": [
         "strategy",
         "playbook",
@@ -1575,7 +1879,28 @@
       }
     },
     {
+      "binding": {
+        "kind": "prim",
+        "nameForm": "quoted",
+        "namePosition": "after-keyword",
+        "order": "forward-refs",
+        "referencedBy": [
+          "link-name",
+          "when-name"
+        ],
+        "scope": "body"
+      },
       "binds": "definition",
+      "clauseOrder": "any",
+      "clauses": [
+        "duration",
+        "ease",
+        "hold",
+        "stagger",
+        "on",
+        "offset",
+        "pair"
+      ],
       "contexts": [
         "strategy",
         "playbook",
@@ -1597,6 +1922,16 @@
       }
     },
     {
+      "binding": {
+        "kind": "group",
+        "nameForm": "bare",
+        "namePosition": "after-keyword",
+        "order": "forward-refs",
+        "referencedBy": [
+          "group-target"
+        ],
+        "scope": "body"
+      },
       "binds": "definition",
       "contexts": [
         "strategy",
@@ -2030,16 +2365,50 @@
             "step": 1,
             "type": "float",
             "unit": "px"
-          },
-          {
-            "default": "linear",
-            "description": "easing clause: `ease <name>` or a bare easing name in the prim line's clause list; omitted means linear. declared as a slot on every prim because the clause list has no slot declaration of its own yet (schema finding, spec 4.6/4.7)",
-            "name": "ease",
-            "type": "enum",
-            "valuesRef": "easings"
           }
         ],
-        "valueGrammar": "position-axes"
+        "value": {
+          "alternatives": [
+            {
+              "example": "(0px, 180px) -> (120px, 0px)",
+              "kind": "tuple-range",
+              "name": "tuple",
+              "scalar": {
+                "default": 0,
+                "kind": "scalar",
+                "range": {
+                  "max": 600,
+                  "min": -600
+                },
+                "step": 1,
+                "type": "float",
+                "unit": "px"
+              }
+            },
+            {
+              "axes": [
+                "x",
+                "y"
+              ],
+              "example": "x 0px -> 120px, y 180px -> 0px",
+              "kind": "axis-ranges",
+              "name": "axes",
+              "scalar": {
+                "default": 0,
+                "kind": "scalar",
+                "range": {
+                  "max": 600,
+                  "min": -600
+                },
+                "step": 1,
+                "type": "float",
+                "unit": "px"
+              }
+            }
+          ],
+          "example": "x 0px -> 120px, y 180px -> 0px",
+          "kind": "alternatives"
+        }
       },
       {
         "description": "uniform scale, or x/y separately for squash and stretch. value: `1.4 -> 1.0` or `x 1.4 -> 1.0, y 0.8 -> 1.0`. strong suit: word for pops; block for a whole-line swell. default granularity word.",
@@ -2092,20 +2461,57 @@
             "step": 0.05,
             "type": "float",
             "unit": "ratio"
-          },
-          {
-            "default": "linear",
-            "description": "easing clause: `ease <name>` or a bare easing name in the prim line's clause list; omitted means linear. declared as a slot on every prim because the clause list has no slot declaration of its own yet (schema finding, spec 4.6/4.7)",
-            "name": "ease",
-            "type": "enum",
-            "valuesRef": "easings"
           }
         ],
-        "valueGrammar": "scale-axes"
+        "value": {
+          "alternatives": [
+            {
+              "axes": [
+                "x",
+                "y"
+              ],
+              "example": "x 1.4 -> 1.0, y 0.8 -> 1.0",
+              "kind": "axis-ranges",
+              "name": "axes",
+              "scalar": {
+                "default": 0.6,
+                "kind": "scalar",
+                "range": {
+                  "max": 4,
+                  "min": 0
+                },
+                "step": 0.05,
+                "type": "float",
+                "unit": "ratio"
+              }
+            },
+            {
+              "example": "1.4 -> 1.0",
+              "kind": "range",
+              "name": "uniform",
+              "scalar": {
+                "default": 0.6,
+                "kind": "scalar",
+                "range": {
+                  "max": 4,
+                  "min": 0
+                },
+                "step": 0.05,
+                "type": "float",
+                "unit": "ratio"
+              }
+            }
+          ],
+          "example": "1.4 -> 1.0",
+          "kind": "alternatives"
+        }
       },
       {
         "aliases": [
           "rotate"
+        ],
+        "clauses": [
+          "pivot"
         ],
         "description": "rotate around a stored pivot point, in % of the target's own box. pivot inside = spin; pivot outside (values beyond 0-100) = swing / slam. value: `pivot (50%, -120%), -38deg -> 0deg` (pivot optional). strong suit: word or line — needs width to read; external pivot for slams. default granularity word. `rotate` is an accepted alias.",
         "name": "rotation",
@@ -2161,16 +2567,23 @@
             "step": 1,
             "type": "float",
             "unit": "%"
-          },
-          {
-            "default": "linear",
-            "description": "easing clause: `ease <name>` or a bare easing name in the prim line's clause list; omitted means linear. declared as a slot on every prim because the clause list has no slot declaration of its own yet (schema finding, spec 4.6/4.7)",
-            "name": "ease",
-            "type": "enum",
-            "valuesRef": "easings"
           }
         ],
-        "valueGrammar": "rotation-pivot"
+        "value": {
+          "example": "-38deg -> 0deg",
+          "kind": "range",
+          "scalar": {
+            "default": -24,
+            "kind": "scalar",
+            "range": {
+              "max": 720,
+              "min": -720
+            },
+            "step": 1,
+            "type": "float",
+            "unit": "deg"
+          }
+        }
       },
       {
         "description": "fade the target between two opacity values. value: `0 -> 1`. strong suit: the cleanest prim at every level — char, word, line, block. default granularity char.",
@@ -2199,15 +2612,23 @@
             "step": 0.05,
             "type": "float",
             "unit": "ratio"
-          },
-          {
-            "default": "linear",
-            "description": "easing clause: `ease <name>` or a bare easing name in the prim line's clause list; omitted means linear. declared as a slot on every prim because the clause list has no slot declaration of its own yet (schema finding, spec 4.6/4.7)",
-            "name": "ease",
-            "type": "enum",
-            "valuesRef": "easings"
           }
-        ]
+        ],
+        "value": {
+          "example": "0 -> 1",
+          "kind": "range",
+          "scalar": {
+            "default": 0,
+            "kind": "scalar",
+            "range": {
+              "max": 1,
+              "min": 0
+            },
+            "step": 0.05,
+            "type": "float",
+            "unit": "ratio"
+          }
+        }
       },
       {
         "description": "blend the target's color between two values. value: `white -> #00ff66` (hex or a named color: white, black, gold, green, pink, cyan). strong suit: line or block for washes; char for a traveling highlight. default granularity line.",
@@ -2224,15 +2645,18 @@
             "description": "color to",
             "name": "c1",
             "type": "color"
-          },
-          {
-            "default": "linear",
-            "description": "easing clause: `ease <name>` or a bare easing name in the prim line's clause list; omitted means linear. declared as a slot on every prim because the clause list has no slot declaration of its own yet (schema finding, spec 4.6/4.7)",
-            "name": "ease",
-            "type": "enum",
-            "valuesRef": "easings"
           }
-        ]
+        ],
+        "value": {
+          "example": "white -> #00ff66",
+          "kind": "range",
+          "scalar": {
+            "default": "#22d3ee",
+            "kind": "scalar",
+            "type": "color",
+            "unit": "color"
+          }
+        }
       },
       {
         "description": "gaussian blur radius in pixels — focus pulls and smears. value: `8px -> 0px`. strong suit: line or block; per-char blur gets expensive fast. default granularity line.",
@@ -2261,15 +2685,23 @@
             "step": 0.5,
             "type": "float",
             "unit": "px"
-          },
-          {
-            "default": "linear",
-            "description": "easing clause: `ease <name>` or a bare easing name in the prim line's clause list; omitted means linear. declared as a slot on every prim because the clause list has no slot declaration of its own yet (schema finding, spec 4.6/4.7)",
-            "name": "ease",
-            "type": "enum",
-            "valuesRef": "easings"
           }
-        ]
+        ],
+        "value": {
+          "example": "8px -> 0px",
+          "kind": "range",
+          "scalar": {
+            "default": 12,
+            "kind": "scalar",
+            "range": {
+              "max": 60,
+              "min": 0
+            },
+            "step": 0.5,
+            "type": "float",
+            "unit": "px"
+          }
+        }
       },
       {
         "description": "letter-spacing, uniform across the run: letters spreading apart or closing up. value: `0px -> 26px`. strong suit: per-word — a whole line at wide tracking blows out thousands of px wide. default granularity word.",
@@ -2298,17 +2730,28 @@
             "step": 0.5,
             "type": "float",
             "unit": "px"
-          },
-          {
-            "default": "linear",
-            "description": "easing clause: `ease <name>` or a bare easing name in the prim line's clause list; omitted means linear. declared as a slot on every prim because the clause list has no slot declaration of its own yet (schema finding, spec 4.6/4.7)",
-            "name": "ease",
-            "type": "enum",
-            "valuesRef": "easings"
           }
-        ]
+        ],
+        "value": {
+          "example": "0px -> 26px",
+          "kind": "range",
+          "scalar": {
+            "default": 0,
+            "kind": "scalar",
+            "range": {
+              "max": 120,
+              "min": -20
+            },
+            "step": 0.5,
+            "type": "float",
+            "unit": "px"
+          }
+        }
       },
       {
+        "clauses": [
+          "pair-prefix"
+        ],
         "description": "pair-specific spacing: adjust the gap after the first letter of a pair wherever it occurs inside the target scope. value: `pair \"av\", 0px -> -2px` (pair optional; without it this is uniform spacing, i.e. tracking). strong suit: character level — nearly invisible at whole-word level at speed. default granularity char.",
         "name": "kerning",
         "slots": [
@@ -2343,16 +2786,23 @@
             "step": 0.5,
             "type": "float",
             "unit": "px"
-          },
-          {
-            "default": "linear",
-            "description": "easing clause: `ease <name>` or a bare easing name in the prim line's clause list; omitted means linear. declared as a slot on every prim because the clause list has no slot declaration of its own yet (schema finding, spec 4.6/4.7)",
-            "name": "ease",
-            "type": "enum",
-            "valuesRef": "easings"
           }
         ],
-        "valueGrammar": "kerning-pair"
+        "value": {
+          "example": "0px -> -2px",
+          "kind": "range",
+          "scalar": {
+            "default": 0,
+            "kind": "scalar",
+            "range": {
+              "max": 40,
+              "min": -40
+            },
+            "step": 0.5,
+            "type": "float",
+            "unit": "px"
+          }
+        }
       },
       {
         "description": "shear the target on x and/or y, in degrees. value: `-12deg -> 0deg`. strong suit: character level — hard to detect at whole-word level; pairs well layered under a word-level move. default granularity char.",
@@ -2405,15 +2855,23 @@
             "step": 1,
             "type": "float",
             "unit": "deg"
-          },
-          {
-            "default": "linear",
-            "description": "easing clause: `ease <name>` or a bare easing name in the prim line's clause list; omitted means linear. declared as a slot on every prim because the clause list has no slot declaration of its own yet (schema finding, spec 4.6/4.7)",
-            "name": "ease",
-            "type": "enum",
-            "valuesRef": "easings"
           }
-        ]
+        ],
+        "value": {
+          "example": "-12deg -> 0deg",
+          "kind": "range",
+          "scalar": {
+            "default": 0,
+            "kind": "scalar",
+            "range": {
+              "max": 80,
+              "min": -80
+            },
+            "step": 1,
+            "type": "float",
+            "unit": "deg"
+          }
+        }
       },
       {
         "description": "change what the target says partway through: case flips, a replacement string, a find/replace, or a regex replacement. value: `replace \"old\" with \"new\" [morph chars]` (string or /regex/ find; morph diffs old vs new and animates only what changed, char by char) or `swap to \"text\"` / `swap to asset name`. with diff morph on, the old text is diffed against the new and only the characters that changed animate — everything else stays put. strong suit: line or word — the uppercase flip reads as a punch. default granularity line.",
@@ -2483,16 +2941,90 @@
               "off",
               "on"
             ]
-          },
-          {
-            "default": "linear",
-            "description": "easing clause: `ease <name>` or a bare easing name in the prim line's clause list; omitted means linear. declared as a slot on every prim because the clause list has no slot declaration of its own yet (schema finding, spec 4.6/4.7)",
-            "name": "ease",
-            "type": "enum",
-            "valuesRef": "easings"
           }
         ],
-        "valueGrammar": "content-replace"
+        "value": {
+          "alternatives": [
+            {
+              "description": "replace \"old\" with \"new\" [morph chars]: find/replace, string or /regex/ find; morph diffs old vs new and animates only what changed, char by char",
+              "example": "replace \"old\" with \"new\" morph chars",
+              "kind": "sequence",
+              "lead": [
+                "replace"
+              ],
+              "name": "replace",
+              "parts": [
+                {
+                  "literal": "replace"
+                },
+                {
+                  "value": {
+                    "kind": "regex-or-string"
+                  }
+                },
+                {
+                  "literal": "with"
+                },
+                {
+                  "value": {
+                    "kind": "string"
+                  }
+                },
+                {
+                  "choices": [
+                    "chars",
+                    "characters"
+                  ],
+                  "literal": "morph",
+                  "optional": true
+                }
+              ]
+            },
+            {
+              "description": "swap to \"text\" or swap to asset name: change what the target says partway through",
+              "example": "swap to \"text\"",
+              "kind": "sequence",
+              "lead": [
+                "swap"
+              ],
+              "name": "swap",
+              "parts": [
+                {
+                  "literal": "swap"
+                },
+                {
+                  "literal": "to"
+                },
+                {
+                  "value": {
+                    "alternatives": [
+                      {
+                        "kind": "string"
+                      },
+                      {
+                        "kind": "sequence",
+                        "parts": [
+                          {
+                            "literal": "asset"
+                          },
+                          {
+                            "value": {
+                              "bare": true,
+                              "kind": "string"
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "kind": "alternatives"
+                  }
+                }
+              ]
+            }
+          ],
+          "example": "replace \"old\" with \"new\" morph chars",
+          "kind": "alternatives"
+        }
       }
     ]
   }

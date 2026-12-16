@@ -15,7 +15,7 @@ import (
 )
 
 const SchemaVersion = 1
-const GeneratorVersion = "0.3.0"
+const GeneratorVersion = "0.4.0"
 
 type Declaration struct {
 	Bacchus         int                `json:"bacchus"`

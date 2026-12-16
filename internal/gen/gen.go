@@ -65,6 +65,12 @@ func tablesJSON(d *decl.Declaration) ([]byte, error) {
 		"validate":        d.Validate,
 		"hash":            d.Hash,
 	}
+	// clauses ride only when declared: a clause-less declaration
+	// generates byte-identical tables except the version stamp
+	// (spec §16.7, gigglebitch is the proof).
+	if len(d.Clauses) > 0 {
+		proj["clauses"] = d.Clauses
+	}
 	return json.MarshalIndent(proj, "", "  ")
 }
 
@@ -81,6 +87,10 @@ func pythonTables(d *decl.Declaration, tables []byte) string {
 	b.WriteString("KEYWORDS = [k[\"name\"] for k in TABLES.get(\"keywords\") or []]\n")
 	b.WriteString("ENUMS = {k: [e[\"name\"] for e in v] for k, v in (TABLES.get(\"enums\") or {}).items()}\n")
 	b.WriteString("SLOT_SPECS = {p[\"name\"]: {s[\"name\"]: s for s in p.get(\"slots\") or []} for p in TABLES[\"prims\"]}\n")
+	if len(d.Clauses) > 0 {
+		b.WriteString("CLAUSES = TABLES.get(\"clauses\") or []\n")
+		b.WriteString("CLAUSE_SPECS = {c[\"id\"]: c for c in CLAUSES}\n")
+	}
 	b.WriteString("PARAM_RANGES = {\n")
 	for _, p := range d.Vocabulary.Prims {
 		var parts []string
@@ -136,6 +146,9 @@ func jsTables(d *decl.Declaration, tables []byte) string {
 	b.WriteString("export const PRIM_NAMES = TABLES.prims.map((p) => p.name);\n")
 	b.WriteString("export const KEYWORDS = (TABLES.keywords || []).map((k) => k.name);\n")
 	b.WriteString("export const ENUMS = Object.fromEntries(Object.entries(TABLES.enums || {}).map(([k, v]) => [k, v.map((e) => e.name)]));\n")
+	if len(d.Clauses) > 0 {
+		b.WriteString("export const CLAUSES = TABLES.clauses || [];\n")
+	}
 	hooks, prims := d.HookCount()
 	b.WriteString(fmt.Sprintf("export const HOOK_COUNT = %d; // value-grammar hooks of %d prims\n", hooks, prims))
 	return b.String()
@@ -176,6 +189,17 @@ func CheatSheet(d *decl.Declaration) string {
 			if s.Docs.Example != "" {
 				b.WriteString("\n  example: `" + s.Docs.Example + "`")
 			}
+			if len(s.Clauses) > 0 {
+				order := s.ClauseOrder
+				if order == "" {
+					order = "any"
+				}
+				b.WriteString("\n  clauses (" + order + " order): " +
+					strings.Join(s.Clauses, ", "))
+			}
+			if s.Binding != nil {
+				b.WriteString("\n  binds: " + bindingText(s.Binding))
+			}
 			b.WriteString("\n")
 		}
 		b.WriteString("\n")
@@ -187,11 +211,33 @@ func CheatSheet(d *decl.Declaration) string {
 		}
 		b.WriteString("\n")
 	}
+	if len(d.Clauses) > 0 {
+		b.WriteString("## clauses\n\n")
+		for _, c := range d.Clauses {
+			cc := c
+			b.WriteString("- `" + c.ID + "` (" + cc.PositionOrDefault() + ", " +
+				cc.CardinalityOrDefault() + ") — " + d.ClauseDoc(&cc) + "\n")
+		}
+		b.WriteString("\n")
+	}
 	b.WriteString("## prims\n\n")
 	for _, p := range d.Vocabulary.Prims {
 		b.WriteString("### " + p.Name + "\n\n" + p.Description + "\n\n")
 		if p.ValueGrammar != "" {
 			b.WriteString("value grammar hook: `" + p.ValueGrammar + "` (host-supplied parser for its value span)\n\n")
+		}
+		if p.Value != nil {
+			b.WriteString("value: " + d.RenderValueSpec(p.Value))
+			if p.Value.Example != "" {
+				b.WriteString(" — e.g. `" + p.Value.Example + "`")
+			}
+			b.WriteString("\n\n")
+		}
+		for _, ref := range p.Clauses {
+			if c := d.ClauseByID(ref); c != nil {
+				b.WriteString("clause `" + c.ID + "` (" + c.PositionOrDefault() +
+					"): " + d.ClauseDoc(c) + "\n\n")
+			}
 		}
 		if len(p.Slots) > 0 {
 			b.WriteString("| slot | type | default | range | unit | % | description |\n")
@@ -248,4 +294,25 @@ func sortedKeys[V any](m map[string]V) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// bindingText renders a shape binding as one docs line (§16.5).
+func bindingText(b *decl.Binding) string {
+	bits := []string{b.Kind}
+	if b.NameForm != "" {
+		bits = append(bits, b.NameForm+" name")
+	}
+	if b.NamePosition != "" {
+		bits = append(bits, b.NamePosition)
+	}
+	if b.Scope != "" {
+		bits = append(bits, "scope "+b.Scope)
+	}
+	if b.Order != "" {
+		bits = append(bits, b.Order)
+	}
+	if len(b.ReferencedBy) > 0 {
+		bits = append(bits, "referenced by "+strings.Join(b.ReferencedBy, ", "))
+	}
+	return strings.Join(bits, ", ")
 }

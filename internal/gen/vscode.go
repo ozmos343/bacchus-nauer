@@ -221,6 +221,41 @@ func (c *editorCtx) numberPattern(o *decl.NumberOptions) string {
 			}
 		}
 	}
+	// clause/prim-value scalar units are written units too (hold's
+	// s, stagger's %): derive them so extraUnits only covers what
+	// no declaration entry states.
+	var collectUnits func(s *decl.ValueSpec)
+	collectUnits = func(s *decl.ValueSpec) {
+		if s == nil {
+			return
+		}
+		if s.Percent || s.Unit == "%" {
+			percent = true
+		}
+		for _, u := range append([]string{s.Unit}, s.Units...) {
+			if u == "%" {
+				percent = true
+			} else if u != "" && len(u) <= 3 {
+				units[u] = true
+			}
+		}
+		collectUnits(s.Scalar)
+		for i := range s.Components {
+			collectUnits(&s.Components[i])
+		}
+		for i := range s.Alternatives {
+			collectUnits(&s.Alternatives[i])
+		}
+		for _, part := range s.Parts {
+			collectUnits(part.Value)
+		}
+	}
+	for _, c := range c.d.Clauses {
+		collectUnits(c.Value)
+	}
+	for _, p := range c.d.Vocabulary.Prims {
+		collectUnits(p.Value)
+	}
 	for _, u := range o.ExtraUnits {
 		units[u] = true
 	}
@@ -308,6 +343,17 @@ func (c *editorCtx) vocabularyNames(r decl.EditorRule) ([]string, error) {
 		case src == "booleans":
 			add("true")
 			add("false")
+		case src == "clauses":
+			// clause lead words, derived so a new clause highlights
+			// the day it is declared (§16.2). bare enum values ride
+			// their enums:<kind> rule, not this one.
+			for _, c := range c.d.Clauses {
+				for _, lead := range c.Lead {
+					if isWordName(lead) {
+						add(lead)
+					}
+				}
+			}
 		case src == "enums":
 			for _, kind := range sortedKeys(c.d.Vocabulary.Enums) {
 				for _, e := range c.d.Vocabulary.Enums[kind] {
@@ -470,6 +516,10 @@ func expandSnippet(d *decl.Declaration, line string) (string, error) {
 		case token == "prims":
 			for _, p := range d.Vocabulary.Prims {
 				names = append(names, p.Name)
+			}
+		case token == "clauses":
+			for _, c := range d.Clauses {
+				names = append(names, c.ID)
 			}
 		case strings.HasPrefix(token, "enums:"):
 			kind := strings.TrimPrefix(token, "enums:")

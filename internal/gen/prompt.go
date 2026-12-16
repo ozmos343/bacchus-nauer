@@ -46,6 +46,12 @@ func expandPrompt(d *decl.Declaration, text string) (string, error) {
 				names = append(names, k.Name)
 			}
 			return strings.Join(names, joiner)
+		case inner == "clauses":
+			var names []string
+			for _, c := range d.Clauses {
+				names = append(names, c.ID)
+			}
+			return strings.Join(names, joiner)
 		case strings.HasPrefix(inner, "enums:"):
 			kind := strings.TrimPrefix(inner, "enums:")
 			entries, ok := d.Vocabulary.Enums[kind]
@@ -68,7 +74,7 @@ func expandPrompt(d *decl.Declaration, text string) (string, error) {
 			expandErr = fmt.Errorf("prompt expansion %s: %q is not a declared catalog", m, name)
 			return m
 		default:
-			expandErr = fmt.Errorf("prompt expansion %s: unknown (want version|prims|keywords|enums:<kind>|catalog:<name>, optional :pipe)", m)
+			expandErr = fmt.Errorf("prompt expansion %s: unknown (want version|prims|keywords|clauses|enums:<kind>|catalog:<name>, optional :pipe)", m)
 			return m
 		}
 	})
@@ -141,6 +147,19 @@ func primText(d *decl.Declaration, p decl.Prim) string {
 			slots = append(slots, slotText(d, s))
 		}
 		line += " Params: " + strings.Join(slots, "; ")
+	}
+	if p.Value != nil {
+		line += " Value: " + d.RenderValueSpec(p.Value)
+		if p.Value.Example != "" {
+			line += " e.g. " + p.Value.Example
+		}
+		line += "."
+	}
+	for _, ref := range p.Clauses {
+		if c := d.ClauseByID(ref); c != nil {
+			line += " Clause " + c.ID + " (" + c.PositionOrDefault() + "): " +
+				d.ClauseDoc(c) + "."
+		}
 	}
 	if d.Prompt != nil {
 		if def, ok := d.Prompt.PrimDefaults[p.Name]; ok {
@@ -223,6 +242,17 @@ func LLMPrompt(d *decl.Declaration) (string, error) {
 		b.WriteString(primText(d, p) + "\n")
 	}
 	b.WriteString("\n")
+	if len(d.Clauses) > 0 {
+		b.WriteString("CLAUSES (declared clause list; trailing clauses ride " +
+			"the prim line's comma list in the shape's clause order, " +
+			"prefix clauses come before the value):\n")
+		for _, c := range d.Clauses {
+			cc := c
+			b.WriteString("- " + c.ID + " (" + cc.PositionOrDefault() + ", " +
+				cc.CardinalityOrDefault() + "): " + d.ClauseDoc(&cc) + "\n")
+		}
+		b.WriteString("\n")
+	}
 	if len(d.Keywords) > 0 {
 		if d.Prompt != nil && d.Prompt.Keywords == "full" {
 			b.WriteString("KEYWORDS (syntax words, with their meaning):\n")
@@ -313,6 +343,20 @@ func helpTopics(d *decl.Declaration) map[string]string {
 		}
 		put(c.Name, text)
 	}
+	for _, c := range d.Clauses {
+		cc := c
+		text := "clause " + c.ID + " (" + cc.PositionOrDefault() + ", " +
+			cc.CardinalityOrDefault() + "): " + d.ClauseDoc(&cc)
+		// clause:<id> always resolves; the bare id/name/leads fill
+		// only unclaimed topics, so a keyword topic (on, ease)
+		// keeps its meaning and the clause stays reachable.
+		topics["clause:"+c.ID] = text
+		put(c.ID, text)
+		put(c.Name, text)
+		for _, lead := range c.Lead {
+			put(lead, text)
+		}
+	}
 	return topics
 }
 
@@ -340,6 +384,10 @@ func registryPayload(d *decl.Declaration) (string, error) {
 		"hash":             d.Hash,
 		"hookCount":        hooks,
 		"primCount":        prims,
+	}
+	if len(d.Clauses) > 0 {
+		payload["clauses"] = d.Clauses
+		payload["clauseCount"] = len(d.Clauses)
 	}
 	if d.Registry == nil {
 		payload["prims"] = d.Vocabulary.Prims

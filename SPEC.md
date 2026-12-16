@@ -2179,3 +2179,306 @@ ease-out-back, exactly seven easing completions, stepping
 0.35s→0.36s / 50%→51% / 1/8→1/4→3/8, no stepping in
 strings/comments. batch closed; remaining vscode publish
 (oz) + builder harness tunnel investigation.
+
+## 16. slice 2: clauses as first-class slots + definition-binding per shape (2026-12-15)
+
+oz said "next" 2026-12-15 ~21:02 cst after the prod batch closed
+(§15.4). this section is the design, written before the build;
+§16.8 is the build record, filled in as it lands.
+
+### 16.1 the problem, restated from evidence
+
+hook budget (§14.2): gigglebitch 2/29 prims, kinesys 5/10,
+combined 7/39, counted as prims carrying a `valueGrammar` hook
+(§4.6) over total prims. kinesys sits at half not because its
+vocabulary is exotic but because two surface facts have no
+declaration home:
+
+1. **the trailing clause list** on every prim line — duration
+   (`0.35s fixed` | `stretch [1/2]` | `over …`), easing (bare name
+   or `ease <name>`), `hold <d>`, `stagger <0..1>`, `on <target>`,
+   `offset (x, y)`, `pair "av"` — any-order, comma-separated,
+   shared by all prims. slice 1 declared it as prose in the
+   `clause-list` shape docs and smuggled the easing in as a fake
+   `ease` slot on every prim (the slot description says so).
+   consequences recorded in §14.2: slot continuations insert
+   registry field names that are not dsl, reference diagnostics
+   cannot see clauses at all.
+2. **bespoke value prefixes/alternatives** on five prims:
+   position axis ranges (`x 0px -> 120px, y …`) or tuple range
+   (`(0px, 28px) -> (0px, 0px)`), scale optional axes, rotation
+   `pivot (50%, -120%),` prefix, kerning `pair "av",` prefix,
+   content alternatives (`replace "old" with "new" [morph
+   [chars]]` | `swap to "text"` | `swap to asset name`). each is
+   a small fixed grammar over typed values — exactly what a
+   declaration should be able to say, and exactly what a hook
+   currently hides from completion, docs, and diagnostics.
+
+### 16.2 clause declarations
+
+a **clause** is a named, typed, optionally-led unit of surface
+syntax that attaches to a statement shape or a prim, the way a
+slot (§4.3) attaches to a prim. clauses are declared once in a
+top-level `clauses` list and referenced by id, so a clause shared
+by every prim is declared once, not copied per prim:
+
+```json
+{
+  "id": "hold",
+  "name": "hold",
+  "description": "hold after the tween before the next move",
+  "example": "hold 0.2s",
+  "lead": ["hold"],
+  "value": { "kind": "duration", "default": 0, "step": 0.05 },
+  "cardinality": "optional",
+  "position": "trailing",
+  "contexts": ["strategy", "playbook", "section", "create", "build", "on-target"]
+}
+```
+
+fields:
+
+- `id`: stable reference name. `name`: display/docs name (usually
+  the lead word; differs for value-led clauses like duration).
+- `description`, `example`: required, same rule as slots —
+  undocumented vocabulary rots; the schema refuses it.
+- `lead`: literal word(s) that open the clause. multiple entries
+  are synonyms (`ease`/`easing`); the first is preferred for
+  completion inserts. empty/absent = value-led (the value's own
+  spelling opens it: a bare duration, a bare easing name).
+- `value`: a **value spec** (§16.3). absent = bare clause
+  (`flip`, `stretch` with no fraction is value-optional, below).
+- `cardinality`: `optional` (0..1, the default) | `required`
+  (exactly 1) | `repeatable` (0..n) | `one-or-more`. duplicates of
+  an `optional` clause are a diagnostic (`duplicate-clause`), not
+  last-wins silence — where the host parser is last-wins today,
+  reference diagnostics naming the duplicate is additive and the
+  parser surface does not change.
+- `position`: `trailing` (in the comma clause list after the
+  value) | `prefix` (before the value, comma-terminated:
+  `pivot (…),`) | `value` (the clause *is* a value alternative,
+  §16.4). position is legality data: completion offers prefix
+  clauses only before the value, trailing only after a comma.
+- `contexts[]`: where the clause is legal, same meaning as
+  keyword contexts (§4.5). absent = wherever its shape is legal.
+- `prims[]`: optional restriction to named prims. declared only
+  when the host parser actually rejects it elsewhere; a clause
+  the parser accepts on any prim (kinesys trailing `pair`) is
+  declared unrestricted, because the declaration describes the
+  surface that exists, not the surface that would be tidier.
+- ordering significance lives on the **clause set**, not the
+  clause: a shape referencing clauses declares
+  `clauseOrder: "any"` (kinesys trailing list; order carries no
+  meaning, serializer may canonicalize) or `"declared"` (order is
+  meaning; completion and diagnostics respect the declared
+  sequence). prefix clauses are inherently before-value; multiple
+  prefix clauses on one prim declare their relative order by list
+  position in the prim's `clauses[]`.
+
+attachment points, all by clause id reference:
+
+- `statementShapes[].clauses[]`: clauses every statement of this
+  shape may carry (the shared trailing list rides on
+  `prim-colon` / `prim-target-first` / `definition-prim`).
+- `prims[].clauses[]`: clauses specific to one prim (rotation's
+  `pivot` prefix, kerning's `pair` prefix).
+- a clause id referenced nowhere is a schema error (dead
+  declaration), a reference to an undeclared id is a schema error.
+
+### 16.3 value specs
+
+a value spec is the typed grammar of one clause value or one prim
+value. kinds, deliberately small and closed — a new kind is a
+schema conversation, not an escape hatch:
+
+- `scalar`: one slot-typed value, reusing §4.3 fields verbatim
+  (`type`, `unit`, `range`, `percent`, `step`, `default`,
+  `values`/`valuesRef`). `stagger` is scalar float 0..1 percent;
+  `hold` is scalar duration.
+- `enum`: a value from an enums kind, with `bare: true` when the
+  value may stand without the lead (bare easing names). the
+  easing clause is `lead: ["ease", "easing"]`, value enum
+  easings, bare true — one declaration replacing ten fake slots.
+- `duration-mode`: a duration with its mode grammar — bare
+  `<d> [fixed|stretch]`, `stretch [fraction]`, `over <d>|fixed|
+  stretch [fraction]`, bare `fixed` an error with a teaching
+  message. this is kinesys-shaped and named as such; it is a kind
+  because three spellings of one fact (value + mode + optional
+  fraction) recur in every clause and cannot be a scalar. if a
+  second language needs a different duration grammar, the kind
+  splits then, with evidence.
+- `coord-pair`: `(x, y)` of two scalar specs (offset, pivot).
+  units per component (`px`|`%` for kinesys coordinates).
+- `range`: `<scalar> -> <scalar>` (every kinesys prim value:
+  opacity ratio, rotation deg, color, blur px).
+- `tuple-range`: `(<scalar>, <scalar>) -> (<scalar>, <scalar>)`
+  (position tuple form).
+- `axis-ranges`: one or more `<axis> <range>` units,
+  comma-separated, any order, each axis at most once
+  (position/scale axes). axes are declared (`["x", "y"]`), the
+  range scalar spec is shared.
+- `sequence`: ordered parts, each a literal word, a value spec,
+  or an optional part (`morph [chars|characters]`).
+- `alternatives`: two or more value specs/sequences, first match
+  wins, each with its own lead literals (content replace vs swap;
+  position tuple-range vs axis-ranges; scale axis-ranges vs plain
+  range).
+- `string`, `regex-or-string`: quoted text; content's find term.
+- `target`: an addressing expression (`word[3]`, `chars of
+  word[2]`). the addressing grammar itself stays host-owned —
+  it is one shared grammar per language, not per-prim vocabulary,
+  and declaring it is the expression-core seam (§3.2), not this
+  slice. the kind exists so clause legality/completion/docs see
+  `on <target>` as a clause instead of a hole. this is the one
+  named remainder, counted in §16.6, not hidden.
+
+every value spec carries `default` where omission is legal, so
+"omitted means what" stays declared (§4.3 rule). numeric specs
+carry `step` so written-form nudging (§6.4) knows clause numbers
+are steppable and by how much.
+
+### 16.4 prim values
+
+a prim may declare `value`: a value spec for its whole value
+span, replacing `valueGrammar` when the span is clause-shaped.
+rotation: prefix clause `pivot` + value `range` deg. kerning:
+prefix clause `pair` + value `range` px. position: value
+`alternatives` [tuple-range, axis-ranges]. scale: alternatives
+[axis-ranges, range]. content: alternatives [replace sequence,
+swap sequence]. the five non-hook prims declare plain `range`
+values too, so the declaration finally says what every prim line
+looks like, not only the awkward ones. `slots[]` remain the
+internal model fields (playground pickers, registry projection);
+`value` is the surface grammar. where both exist they must not
+contradict on units — validator checks range/tuple/axis scalar
+units against slot units when slot names follow the from/to
+pattern, and stays silent otherwise rather than guessing.
+
+`valueGrammar` hooks remain legal schema (§4.6 unchanged).
+gigglebitch `palette-mode` (ascii/ghost_ascii) stays a hook this
+slice: it is contextual sub-syntax after an enum value inside a
+slot-pair shape, not a clause list, and forcing it into clause
+shape to make the count prettier would be the overfit §13.1
+warns about. hook budget after this slice is expected:
+gigglebitch 2/29, kinesys 0/10, combined 2/39 — if the build
+cannot reach that without contortion, §16.8 records where it
+stopped and why (kill criterion: hooks for a large fraction of
+clause vocabulary = stop and rethink, not push through).
+
+### 16.5 definition-binding per shape
+
+§14.2's second finding: `binds: "definition"` says a shape binds
+*something* and nothing else — reference diagnostics guessed,
+and `as` extraction polluted the definition graph. a shape may
+now declare `binding`:
+
+```json
+"binding": {
+  "kind": "prim",
+  "nameForm": "quoted",
+  "namePosition": "after-keyword",
+  "scope": "body",
+  "order": "forward-refs",
+  "referencedBy": ["link-name", "when-name"]
+}
+```
+
+- `kind`: what is bound (`prim`, `group`, `alias`, `sub`,
+  `layer`, `invocation`, …) — open vocabulary, declared per
+  language, because definition kinds are language facts.
+- `nameForm`: `quoted` | `bare` | `sigil` — how the name is
+  spelled at the binding site (`prim "drop" =`, `group hook =`).
+- `namePosition`: `after-keyword` | `name-first` | `after-as`
+  (invocation naming: `use "x" as "slam-1"` binds an invocation
+  name on a reference shape).
+- `scope`: `file` | `body` | `block` — where the name is visible;
+  duplicate-definition diagnostics scope by this, not by guess.
+- `order`: per-shape override of `definitions.order` when a kind
+  differs (kinesys prims forward-ref; a language may mix).
+- `referencedBy`: surface forms that reference this kind, so
+  rename/find-uses (§6.5) know which name positions are uses of
+  this kind and which are other kinds' names or plain words.
+  this is the direct fix for `as` pollution: `as` binds an
+  invocation only on reference shapes, and a prim name in a
+  `when "drop"` is a use of kind prim, not a definition.
+
+legacy `binds` string stays valid; `binding` supersedes it when
+both present (validator errors if they disagree on kind).
+gigglebitch shapes are not required to declare binding this
+slice — additive means additive — but the schema must express
+its alias/sub/layer binding without contortion, checked by
+writing the declarations in a validator test fixture, not by
+migrating the language.
+
+### 16.6 what stays a hook, and what this deliberately does not cover
+
+- gigglebitch `palette-mode`: stays (§16.4).
+- target/addressing grammar: host-owned kind (§16.3), the
+  expression-core seam. counted honestly: one shared grammar,
+  not per-prim hooks, but not declared either.
+- semantics: what a clause *does* (renderer, compiler) was never
+  declaration territory (§5) and still is not.
+- **poop-structures is not a consumer and must not become a
+  template.** its surface (oz, 2026-12-15 evening: drums first —
+  kick/snare skeleton in traditional slots, hats as an intricate
+  rush/stutter lane, variation by dropping kicks, per-lane modes
+  including programmatic, core sound/bass next, voice vocabulary
+  distortion/waveform/adsr/fm/pwm) is design pressure only.
+  checked against it: lane modes and voice parameters *could*
+  spell as clauses, and nothing here forbids that; but streaming/
+  process semantics, partial programs as the normal state,
+  non-keyboard chunk input, and general control flow are outside
+  the clause model and stay outside. a clause is a typed,
+  named, cardinality-bounded attachment to a statement — if
+  poop-structures needs unbounded or order-meaningful program
+  structure, that is the expression/process layer (§3.2), and
+  bending clauses to cover it would pre-decide its syntax, which
+  §3.4 forbids. the one pressure accepted: `clauseOrder:
+  "declared"` and `repeatable` exist because lane-like surfaces
+  are ordered and repeated, and kinesys alone would not have
+  forced either field.
+- overfit guard, stated plainly: kinesys is one lineage (§13.1),
+  and `duration-mode` is its fingerprint in the schema. it is
+  admitted as a named kind rather than generalized into a
+  mini-grammar language, because a general sequence/alternatives
+  encoding of duration-mode was considered and rejected: it
+  would need error-message and bare-value special cases threaded
+  through every consumer to save one kind name. if no second
+  language ever uses it, it is a documented kinesys-ism in a
+  closed kind list, removable without touching clause machinery.
+
+### 16.7 migration and versioning
+
+- additive schema change: `bacchus` stays **1** (§4.9: additive
+  fields do not bump). generator version bumps 0.3.0 → **0.4.0**;
+  every generated artifact restamps, so consumer diffs this slice
+  are stamp + clause tables, and a stamp-only diff is explained,
+  not hidden.
+- declarations without `clauses`/`value`/`binding` generate
+  byte-identical artifacts except the generator-version stamp.
+  gigglebitch is the proof: declaration untouched, regeneration
+  diff is stamp-only or every non-stamp line is explained.
+- kinesys declaration changes (clauses declared, fake `ease`
+  slots deleted, prim values declared, bindings declared) change
+  its declaration hash; hash-stamped artifacts restamp as usual,
+  copies byte-identical between kinesys-service and this repo.
+- drivers: clause tables ride in the same generated tables
+  projection; driver runtimes gain clause continuations,
+  docs-at-caret, correction, and clause diagnostics identically
+  in go reference, python, and js. old tables without clauses
+  must not crash new drivers (empty clause list = slice-1
+  behavior), and new tables must not crash old drivers (unknown
+  table keys ignored — tables are data, §5).
+- browser-host evaluation test (no `process` global, §15.3
+  lesson) covers the new driver code in both ides' harnesses.
+- no language surface change: kinesys parsers (python canonical/
+  vendored, ts playground) accept/reject identically, serializer
+  round-trip holds, seven easings untouched. the declaration
+  learns to describe the surface; the surface does not move.
+- preview deploys only for ide-facing changes, pill visible,
+  prod untouched; canonical flips are oz's call, not this slice.
+
+### 16.8 build record
+
+(filled in as the build lands: hook budget recount with §14.2
+counting method, fixtures, suites, commits, previews, gaps.)

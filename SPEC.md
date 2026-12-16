@@ -2480,5 +2480,79 @@ migrating the language.
 
 ### 16.8 build record
 
-(filled in as the build lands: hook budget recount with §14.2
-counting method, fixtures, suites, commits, previews, gaps.)
+built 2026-12-15 evening, two lanes. kill criterion not
+triggered: clause vocabulary needed zero hooks, in the kit and
+in consumers.
+
+- **hook budget recount** (§14.2 method: prims carrying
+  `valueGrammar` over total prims, from consumer declarations,
+  corroborated by grep and generated `HOOK_COUNT`): kinesys
+  **5/10 → 0/10**, gigglebitch **2/29** unchanged
+  (`palette-mode`, §16.4), combined **7/39 → 2/39**. the
+  remaining named remainder is the target/addressing grammar
+  (§16.3), one shared host grammar, not per-prim hooks.
+- go core: clause/value-spec/binding schema + validator
+  (`internal/decl/clause.go`), generators emit clause tables +
+  cheat/prompt/help/registry clause docs + vscode `clauses`
+  vocabulary source, generator 0.4.0, `bacchus` stays 1.
+  clause-less declarations generate byte-identical artifacts
+  except the stamp — gigglebitch proven stamp-only file by file,
+  declaration untouched, hash `fcf7d562c3c6a128` unchanged.
+  gigglebitch alias/sub/layer bindings expressed in a validator
+  test fixture only (§16.5), language not migrated.
+- editor services identical go + js + python: clause
+  continuations (trailing leads + bare enum values after comma,
+  prefix before value, present optional clauses excluded),
+  docs-at-caret clause lead/value/prefix/prim-value parts,
+  correction for clause leads + bare easings, diagnostics
+  `unknown-clause` / `duplicate-clause` / `clause-out-of-range` /
+  `unknown-enum-value` / `missing-clause-value`, clause-number
+  nudging by declared step. js driver browser-host test
+  (process undefined, §15.3) covers clause + old-table services.
+  old tables don't crash new drivers; new tables don't crash
+  old drivers.
+- kinesys declaration: 9 clauses (trailing duration/ease/hold/
+  stagger/on/offset/pair; prefix pivot, pair-prefix — pair is
+  two clause ids sharing a lead, per parser behavior), prim
+  values all 10, fake `ease` slots deleted (44 → 34 slots),
+  bindings definition-prim/definition-group/reference, hash
+  `9edc2e1ab34105e4` → `04694042ec8d7ce0`, copies byte-identical.
+  no surface change, seven easings untouched.
+- fixtures 62 → **103** (gigglebitch 28, kinesys 34 → 75), green
+  on go reference + python + js each. four kinesys pins updated
+  deliberately, all fake-slot surface, named in the commit.
+- consumers: kinesys-service `14f40e4` (artifacts regenerated,
+  canonical→vendored resync 28 files, `/prims` overlay untouched
+  — slots pass through; `/prims` exposes 34 slots and does not
+  yet expose clauses), kinesys ide `0479c2c2` (vendored
+  tables+driver byte-identical, bundle rebuilt), gigglebitch-core
+  `a5d4df2` stamp-only restamp. gigglebitch api/ide untouched by
+  design: hash-pinned drift passes, artifacts keep 0.3.0 stamp,
+  ide vendored driver is pre-clause and correct against
+  clause-less tables. bacchus-nauer lane A `f163f88`..`570fe93`.
+- suites: go decl/editor/gen + vet clean; kinesys pipeline 73 +
+  vendored dsl 141 + canonical dsl 141 (serializer round-trip,
+  namespaces, easings inside); kinesys ide typecheck clean,
+  probe 35/35 (13 new clause checks), bundle smoke 11/11
+  process-less, theme 11/11; gigglebitch core drift green,
+  test_dsl_v2 98, paren 53, subs 114; api builder green
+  untouched; ide frontend 673/673 untouched.
+- preview only, prod untouched:
+  https://kinesys-efy4wxul6-ozmos.vercel.app/playground —
+  authed curl proof (served bundle sha256 byte-identical to
+  committed build, declaration hash in bundle, pill gate in
+  bundle, pill rendering by bundle smoke). real-browser smoke
+  owed to parent/oz; deployment protection on.
+- honest gaps: `clauseOrder: "declared"`, clause `contexts[]`,
+  required/one-or-more missing-clause diagnosis, and
+  `position: "value"` are schema/generator-supported but editor
+  services don't enforce them yet (no consumer; accepted
+  poop-structures pressure fields, §16.6, not yet exercised).
+  kinesys ide popup still runs ts completion machines (§14.3
+  deviation stands); driver clause continuations/docs are
+  probe-proven, not wired into the popup. `/prims` clause
+  exposure and gigglebitch api/ide 0.4.0 restamp are follow-ups,
+  not blockers. vscode grammar/snippets regen lives only in
+  unversioned canonical (vendored tree excludes `vscode/`).
+- canonical flips (kinesys-service deploy, ide prod) are oz's
+  call, not this slice.

@@ -730,6 +730,9 @@ def step_number_text(text, direction=1, opts=None):
     else:
         step = mult
     out_dec = max(dec, 2) if opts.get("decimalStep") == "fixed" and dec else dec
+    step_text = repr(step)
+    if "." in step_text:
+        out_dec = max(out_dec, len(step_text) - step_text.index(".") - 1)
     cur = float(written)
     rnd = lambda v: round(v, max(out_dec, 10))
     nxt = rnd(cur + direction * step)

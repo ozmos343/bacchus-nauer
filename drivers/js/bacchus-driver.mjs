@@ -634,8 +634,12 @@ export function stepNumberText(text, direction = 1, opts = {}) {
   else if (dec > 0)
     step = (opts.decimalStep === "fixed" ? 0.01 : 10 ** -dec) * mult;
   else step = (opts.intStep ?? 1) * mult;
-  const outDec = opts.decimalStep === "fixed" && dec > 0
-    ? Math.max(dec, 2) : dec;
+  const stepText = String(step);
+  const stepDec = stepText.includes(".")
+    ? stepText.length - stepText.indexOf(".") - 1 : 0;
+  const outDec = Math.max(
+    opts.decimalStep === "fixed" && dec > 0 ? Math.max(dec, 2) : dec,
+    stepDec);
   const cur = Number(written);
   let next = parseFloat((cur + direction * step).toFixed(Math.max(outDec, 10)));
   if (opts.range) {

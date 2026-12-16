@@ -309,6 +309,11 @@ func StepNumberText(text string, direction int, opts StepOpts) string {
 	if opts.DecimalStep == "fixed" && dec > 0 && outDec < 2 {
 		outDec = 2
 	}
+	if stepText := strconv.FormatFloat(step, 'f', -1, 64); strings.Contains(stepText, ".") {
+		if sd := len(stepText) - strings.Index(stepText, ".") - 1; sd > outDec {
+			outDec = sd
+		}
+	}
 	cur, _ := strconv.ParseFloat(written, 64)
 	round := func(v float64) float64 {
 		p := math.Pow(10, float64(max(outDec, 10)))
